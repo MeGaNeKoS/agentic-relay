@@ -89,6 +89,10 @@ fn distance_in_chain(candidate: &Candidate, chain: &[Ancestor], env: &dyn Caller
             Ok((distance, file.name))
         }
         Candidate::Codex { thread_id } => {
+            #[cfg(windows)]
+            if let Some(distance) = process::desktop_codex_distance(chain)? {
+                return Ok((distance, None));
+            }
             let daemon = env.codex_daemon()?;
             let distance = chain
                 .iter()

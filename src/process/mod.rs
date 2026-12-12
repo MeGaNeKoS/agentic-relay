@@ -4,7 +4,7 @@ mod windows;
 
 pub use chain::{Ancestor, build_chain};
 #[cfg(windows)]
-pub use windows::WatchedProcess;
+pub use windows::{WatchedProcess, desktop_codex_distance};
 
 use anyhow::Result;
 

@@ -40,7 +40,7 @@ The client reports every identity its environment carries: `CLAUDE_PID` together
 The server never believes the request about who is calling. It reads the client's process id from the connection itself, then walks up that process's parents. A reported identity is kept only if it is backed by an ancestor of the client:
 
 - Claude Code: the `CLAUDE_PID` process must be an ancestor, and `~/.claude/sessions/<pid>.json` must name the same session id and the process start time it recorded.
-- Codex: the daemon process named in `~/.codex/app-server-daemon/daemon.pid` (which records the daemon's pid and start time) must be an ancestor and still be running with that start time.
+- Codex: relay checks the daemon PID and start time against the caller's ancestors. On Windows it also accepts the packaged Codex app server launched by ChatGPT Desktop. Relay verifies both executable paths against the installed package and checks both process start times. Both modes use the local daemon to verify threads and deliver messages. Run `codex app-server daemon start` if the daemon is offline.
 
 Each step up the chain counts only if the parent started before its child, so a reused process id is never followed. When several identities are kept, the nearest ancestor is the chosen caller. If the chosen caller is a Codex thread, the server then asks the daemon to read that thread (`thread/read`), and a thread the daemon does not know refuses the send. When no identity is kept, the send fails with `caller refused`, and the log records the candidates and the process chain.
 

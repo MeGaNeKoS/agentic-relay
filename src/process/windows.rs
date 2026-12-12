@@ -54,6 +54,68 @@ pub fn start_time(pid: u32) -> Result<Option<u64>> {
     Ok(Some(filetime_ticks(created)))
 }
 
+pub fn desktop_codex_distance(chain: &[super::Ancestor]) -> Result<Option<usize>> {
+    for (distance, pair) in chain.windows(2).enumerate() {
+        let [server, desktop] = pair else { unreachable!() };
+        let Some(root) = codex_package_root(desktop.pid) else { continue };
+        let app = root.join("app");
+        if matches_image(*server, &app.join("resources").join("codex.exe"))?
+            && matches_image(*desktop, &app.join("ChatGPT.exe"))?
+        {
+            return Ok(Some(distance));
+        }
+    }
+    Ok(None)
+}
+
+fn codex_package_root(pid: u32) -> Option<std::path::PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::Storage::Packaging::Appx::{GetPackageFamilyName, GetPackageFullName, GetPackagePathByFullName};
+
+    const CODEX_FAMILY: &str = "OpenAI.Codex_2p2nqsd0c76g0";
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return None;
+    }
+    let handle = OwnedHandle(handle);
+    let mut name = [0u16; 256];
+    let mut len = name.len() as u32;
+    if unsafe { GetPackageFamilyName(handle.0, &mut len, name.as_mut_ptr()) } != 0
+        || !name[..len as usize].iter().copied().eq(CODEX_FAMILY.encode_utf16().chain([0]))
+    {
+        return None;
+    }
+    len = name.len() as u32;
+    if unsafe { GetPackageFullName(handle.0, &mut len, name.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    let mut path = vec![0u16; 32768];
+    len = path.len() as u32;
+    if unsafe { GetPackagePathByFullName(name.as_ptr(), &mut len, path.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    Some(OsString::from_wide(&path[..len as usize - 1]).into())
+}
+
+fn matches_image(ancestor: super::Ancestor, expected: &std::path::Path) -> Result<bool> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
+
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, ancestor.pid) };
+    if handle.is_null() {
+        return Ok(false);
+    }
+    let handle = OwnedHandle(handle);
+    let mut path = vec![0u16; 32768];
+    let mut len = path.len() as u32;
+    if unsafe { QueryFullProcessImageNameW(handle.0, 0, path.as_mut_ptr(), &mut len) } == 0 {
+        return Ok(false);
+    }
+    Ok(path[..len as usize].iter().copied().eq(expected.as_os_str().encode_wide())
+        && start_time(ancestor.pid)? == Some(ancestor.start))
+}
+
 pub struct WatchedProcess {
     handle: OwnedHandle,
 }

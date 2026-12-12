@@ -10,12 +10,18 @@ use tokio::task::AbortHandle;
 use super::WsConn;
 use super::jsonrpc::{CALL_TIMEOUT, RpcClient};
 
-/// `codex` is an npm shim `Command` can't exec directly; routing through
-/// `cmd /C` resolves PATHEXT the way a shell would.
 #[cfg(windows)]
 fn codex_command() -> Command {
-    let mut cmd = Command::new("cmd");
-    cmd.args(["/C", "codex"]).creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    let managed = dirs::home_dir().map(|home| home.join(".codex/packages/app-server-daemon/current/bin/codex.exe"));
+    let mut cmd = match managed.filter(|path| path.is_file()) {
+        Some(path) => Command::new(path),
+        None => {
+            let mut shell = Command::new("cmd");
+            shell.args(["/C", "codex"]);
+            shell
+        }
+    };
+    cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     cmd
 }
 
