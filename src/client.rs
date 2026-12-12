@@ -6,17 +6,20 @@ use clap::Subcommand;
 use uuid::Uuid;
 
 use crate::local_endpoint;
-use crate::protocol::{Candidate, Request, Response, Target};
+use crate::protocol::{Candidate, DeliveryMode, Request, Response, Target};
 use crate::transport::codex::jsonrpc::CALL_TIMEOUT;
 
 // The longest fixed chain of daemon waits a send can make: connect (one call wait plus 30s), seven calls,
 // and the 30s turn-started wait. Pagination of by-name lookups is not bounded here.
-const RESPONSE_TIMEOUT: Duration = CALL_TIMEOUT.saturating_mul(8).saturating_add(Duration::from_secs(60));
+const RESPONSE_TIMEOUT: Duration = CALL_TIMEOUT
+    .saturating_mul(8)
+    .saturating_add(Duration::from_secs(60));
 
 const CLAUDE_FORM: &str = "relay send claude <session id> <message>";
-const CODEX_FORMS: &str = "relay send codex <thread id> <message>\n       relay send codex <name> <cwd> <message>";
+const CODEX_FORMS: &str =
+    "relay send codex <thread id> <message>\n       relay send codex <name> <cwd> <message>";
 const AGY_FORM: &str = "relay send agy <conversation id or title> <message>";
-pub const SEND_FORMS: &str = "relay send claude <session id> <message>\n       relay send codex <thread id> <message>\n       relay send codex <name> <cwd> <message>\n       relay send agy <conversation id or title> <message>";
+pub const SEND_FORMS: &str = "relay send claude <session id> <message>\n       relay send codex <thread id> <message>\n       relay send codex <name> <cwd> <message>\n       relay send --steer codex <thread id> <message>\n       relay send codex --steer <thread id> <message>\n       relay send --queue codex <thread id> <message>\n       relay send codex --queue <thread id> <message>\n       relay send agy <conversation id or title> <message>";
 
 #[derive(Subcommand)]
 pub enum SendTarget {
@@ -53,15 +56,46 @@ pub enum SendTarget {
 
 pub fn resolve_target(target: SendTarget, config_dir: &str) -> Result<(Target, String)> {
     match target {
-        SendTarget::Claude { session_id, message } => Ok((Target::Claude { session_id, config_dir: config_dir.into() }, message)),
-        SendTarget::Codex { id_or_name, message_or_cwd, message: None } => Ok((Target::CodexId { thread_id: id_or_name }, message_or_cwd)),
+        SendTarget::Claude {
+            session_id,
+            message,
+        } => Ok((
+            Target::Claude {
+                session_id,
+                config_dir: config_dir.into(),
+            },
+            message,
+        )),
+        SendTarget::Codex {
+            id_or_name,
+            message_or_cwd,
+            message: None,
+        } => Ok((
+            Target::CodexId {
+                thread_id: id_or_name,
+            },
+            message_or_cwd,
+        )),
         SendTarget::Codex { id_or_name, .. } if Uuid::parse_str(&id_or_name).is_ok() => {
-            bail!("`relay send codex <thread id>` takes one message argument but got extra arguments; quote the whole message as one argument\nusage: {CODEX_FORMS}")
+            bail!(
+                "`relay send codex <thread id>` takes one message argument but got extra arguments; quote the whole message as one argument\nusage: {CODEX_FORMS}"
+            )
         }
-        SendTarget::Codex { id_or_name, message_or_cwd, message: Some(message) } => {
-            Ok((Target::CodexName { name: id_or_name, cwd: message_or_cwd }, message))
-        }
-        SendTarget::Agy { id_or_title, message } => Ok((Target::Agy { id_or_title }, message)),
+        SendTarget::Codex {
+            id_or_name,
+            message_or_cwd,
+            message: Some(message),
+        } => Ok((
+            Target::CodexName {
+                name: id_or_name,
+                cwd: message_or_cwd,
+            },
+            message,
+        )),
+        SendTarget::Agy {
+            id_or_title,
+            message,
+        } => Ok((Target::Agy { id_or_title }, message)),
     }
 }
 
@@ -79,8 +113,14 @@ pub fn collect_candidates(
     let mut candidates = Vec::new();
     match (claude_pid, claude_session) {
         (Some(pid), Some(session_id)) => {
-            let pid = pid.parse().context("CLAUDE_PID is not a valid process id")?;
-            candidates.push(Candidate::Claude { pid, session_id, config_dir: claude_config_dir.into() });
+            let pid = pid
+                .parse()
+                .context("CLAUDE_PID is not a valid process id")?;
+            candidates.push(Candidate::Claude {
+                pid,
+                session_id,
+                config_dir: claude_config_dir.into(),
+            });
         }
         (None, None) => {}
         _ => bail!("CLAUDE_PID and CLAUDE_CODE_SESSION_ID must be set together"),
@@ -92,7 +132,9 @@ pub fn collect_candidates(
         candidates.push(Candidate::Agy { conversation_id });
     }
     if candidates.is_empty() {
-        bail!("no caller identity: run this from inside a Claude Code session, a Codex thread, or an agy session");
+        bail!(
+            "no caller identity: run this from inside a Claude Code session, a Codex thread, or an agy session"
+        );
     }
     Ok(candidates)
 }
@@ -114,17 +156,35 @@ pub fn candidates_from_env(config_dir: &str) -> Result<Vec<Candidate>> {
 
 fn render(response: &Response) -> (String, ExitCode) {
     match response {
-        Response::Delivered { message_id, note: None } => (format!("delivered {message_id}"), ExitCode::SUCCESS),
-        Response::Delivered { message_id, note: Some(note) } => (format!("delivered {message_id}\nnote: {note}"), ExitCode::SUCCESS),
-        Response::Accepted { message_id } => (format!("failed: unexpected accepted answer for message id {message_id}"), ExitCode::from(1)),
+        Response::Delivered {
+            message_id,
+            note: None,
+        } => (format!("delivered {message_id}"), ExitCode::SUCCESS),
+        Response::Delivered {
+            message_id,
+            note: Some(note),
+        } => (
+            format!("delivered {message_id}\nnote: {note}"),
+            ExitCode::SUCCESS,
+        ),
+        Response::Accepted { message_id } => (
+            format!("failed: unexpected accepted answer for message id {message_id}"),
+            ExitCode::from(1),
+        ),
         Response::Failed { reason, .. } => (format!("failed: {reason}"), ExitCode::from(1)),
-        Response::MayNotHaveLanded { message_id, reason } => (format!("may not have landed (message id {message_id}): {reason}"), ExitCode::from(2)),
+        Response::MayNotHaveLanded { message_id, reason } => (
+            format!("may not have landed (message id {message_id}): {reason}"),
+            ExitCode::from(2),
+        ),
     }
 }
 
 async fn exchange(request: &Request) -> Result<Option<Response>> {
     let conn = local_endpoint::connect().await?;
-    if local_endpoint::write_json_line(&conn, &serde_json::to_string(request)?).await.is_err() {
+    if local_endpoint::write_json_line(&conn, &serde_json::to_string(request)?)
+        .await
+        .is_err()
+    {
         return Ok(None);
     }
     let Ok(Some(line)) = local_endpoint::read_json_line(&conn, RESPONSE_TIMEOUT).await else {
@@ -133,11 +193,36 @@ async fn exchange(request: &Request) -> Result<Option<Response>> {
     Ok(serde_json::from_str(&line).ok())
 }
 
-pub async fn run_ask(send: SendTarget, wait: u16) -> Result<ExitCode> {
+fn validate_delivery_mode(target: &Target, mode: DeliveryMode) -> Result<()> {
+    if mode != DeliveryMode::Default
+        && !matches!(target, Target::CodexId { .. } | Target::CodexName { .. })
+    {
+        bail!("--steer and --queue require a Codex destination");
+    }
+    Ok(())
+}
+
+pub async fn run_ask(send: SendTarget, wait: u16, mode: DeliveryMode) -> Result<ExitCode> {
     let config_dir = crate::transport::claude::config_dir_from_env()?;
     let (target, text) = resolve_target(send, &config_dir)?;
+    validate_delivery_mode(&target, mode)?;
     let caller_candidates = candidates_from_env(&config_dir)?;
-    let request = Request::Ask { caller_candidates, target, text, wait };
+    let request = if mode == DeliveryMode::Default {
+        Request::Ask {
+            caller_candidates,
+            target,
+            text,
+            wait,
+        }
+    } else {
+        Request::AskWithMode {
+            caller_candidates,
+            target,
+            text,
+            wait,
+            mode,
+        }
+    };
     let conn = local_endpoint::connect().await?;
     let line = serde_json::to_string(&request)?;
     if local_endpoint::write_json_line(&conn, &line).await.is_err() {
@@ -157,7 +242,9 @@ pub async fn run_ask(send: SendTarget, wait: u16) -> Result<ExitCode> {
     println!("{receipt}");
     local_endpoint::write_json_line(&conn, crate::protocol::READY).await?;
     let deadline = Duration::from_secs(wait.into()) + local_endpoint::REQUEST_READ_TIMEOUT;
-    let answer = local_endpoint::read_json_line(&conn, deadline).await?.context("reply connection closed after delivery")?;
+    let answer = local_endpoint::read_json_line(&conn, deadline)
+        .await?
+        .context("reply connection closed after delivery")?;
     match serde_json::from_str::<Option<String>>(&answer)? {
         Some(frame) => {
             println!("{frame}");
@@ -170,29 +257,64 @@ pub async fn run_ask(send: SendTarget, wait: u16) -> Result<ExitCode> {
     }
 }
 
-pub async fn run_send(send: SendTarget) -> Result<ExitCode> {
+pub async fn run_send(send: SendTarget, mode: DeliveryMode) -> Result<ExitCode> {
     let config_dir = crate::transport::claude::config_dir_from_env()?;
     let (target, text) = resolve_target(send, &config_dir)?;
+    validate_delivery_mode(&target, mode)?;
     let caller_candidates = candidates_from_env(&config_dir)?;
     let message_id = Uuid::new_v4().to_string();
-    let request = Request::Send { message_id: message_id.clone(), caller_candidates, target, text };
+    let request = if mode == DeliveryMode::Default {
+        Request::Send {
+            message_id: message_id.clone(),
+            caller_candidates,
+            target,
+            text,
+        }
+    } else {
+        Request::SendWithMode {
+            message_id: message_id.clone(),
+            caller_candidates,
+            target,
+            text,
+            mode,
+        }
+    };
 
     submit(request, message_id).await
 }
 
-pub async fn run_reply(in_reply_to: String, text: String) -> Result<ExitCode> {
+pub async fn run_reply(in_reply_to: String, text: String, mode: DeliveryMode) -> Result<ExitCode> {
     let config_dir = crate::transport::claude::config_dir_from_env()?;
     let caller_candidates = candidates_from_env(&config_dir)?;
     let message_id = Uuid::new_v4().to_string();
-    let request = Request::Reply { message_id: message_id.clone(), caller_candidates, text, in_reply_to, background: false };
+    let request = if mode == DeliveryMode::Default {
+        Request::Reply {
+            message_id: message_id.clone(),
+            caller_candidates,
+            text,
+            in_reply_to,
+            background: false,
+        }
+    } else {
+        Request::ReplyWithMode {
+            message_id: message_id.clone(),
+            caller_candidates,
+            text,
+            in_reply_to,
+            background: false,
+            mode,
+        }
+    };
     submit(request, message_id).await
 }
 
 async fn submit(request: Request, message_id: String) -> Result<ExitCode> {
-    let response = exchange(&request).await?.unwrap_or_else(|| Response::MayNotHaveLanded {
-        message_id,
-        reason: "the relay server's answer never arrived".to_string(),
-    });
+    let response = exchange(&request)
+        .await?
+        .unwrap_or_else(|| Response::MayNotHaveLanded {
+            message_id,
+            reason: "the relay server's answer never arrived".to_string(),
+        });
     let (line, code) = render(&response);
     if matches!(response, Response::Delivered { .. }) {
         println!("{line}");
@@ -202,9 +324,21 @@ async fn submit(request: Request, message_id: String) -> Result<ExitCode> {
     Ok(code)
 }
 
-pub async fn send_reply(caller_candidates: Vec<Candidate>, text: String, in_reply_to: String) -> Result<Response> {
-    let request = Request::Reply { message_id: Uuid::new_v4().to_string(), caller_candidates, text, in_reply_to, background: true };
-    exchange(&request).await?.context("no response received from relay bridge")
+pub async fn send_reply(
+    caller_candidates: Vec<Candidate>,
+    text: String,
+    in_reply_to: String,
+) -> Result<Response> {
+    let request = Request::Reply {
+        message_id: Uuid::new_v4().to_string(),
+        caller_candidates,
+        text,
+        in_reply_to,
+        background: true,
+    };
+    exchange(&request)
+        .await?
+        .context("no response received from relay bridge")
 }
 
 #[cfg(test)]

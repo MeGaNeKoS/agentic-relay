@@ -18,10 +18,25 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use protocol::DeliveryMode;
 
 #[derive(Parser)]
 #[command(name = "relay")]
 struct Cli {
+    #[arg(
+        long,
+        global = true,
+        conflicts_with = "queue",
+        help = "Steer an active Codex turn without starting or queueing"
+    )]
+    steer: bool,
+    #[arg(
+        long,
+        global = true,
+        conflicts_with = "steer",
+        help = "Queue for Codex without steering"
+    )]
+    queue: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -71,15 +86,28 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> Result<ExitCode> {
-    let command = match Cli::try_parse() {
-        Ok(cli) => cli.command,
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
         Err(e) => {
             let code = parse_failure_code(&e);
             e.print()?;
             return Ok(code);
         }
     };
-    match command {
+    let mode = match (cli.steer, cli.queue) {
+        (true, false) => DeliveryMode::Steer,
+        (false, true) => DeliveryMode::Queue,
+        _ => DeliveryMode::Default,
+    };
+    if mode != DeliveryMode::Default
+        && !matches!(
+            &cli.command,
+            Command::Send { .. } | Command::Ask { .. } | Command::Reply { .. }
+        )
+    {
+        anyhow::bail!("--steer and --queue can only be used with send, ask or reply");
+    }
+    match cli.command {
         Command::Agy { args } => launcher::run_agy(&args),
         Command::AgyCreate { brief } => agy_create::run(&brief).await,
         Command::AgyStop => transport::agy::run_stop().await.map(|()| ExitCode::SUCCESS),
@@ -94,15 +122,19 @@ async fn main() -> Result<ExitCode> {
         }
         Command::Install => install::install().map(|()| ExitCode::SUCCESS),
         Command::Uninstall => install::uninstall().map(|()| ExitCode::SUCCESS),
-        Command::Reply { message_id, text } => client::run_reply(message_id, text).await,
-        Command::Ask { target, wait } => client::run_ask(target, wait).await,
-        Command::Send { target } => client::run_send(target).await,
+        Command::Reply { message_id, text } => client::run_reply(message_id, text, mode).await,
+        Command::Ask { target, wait } => client::run_ask(target, wait, mode).await,
+        Command::Send { target } => client::run_send(target, mode).await,
     }
 }
 
 // Exit 2 is reserved for "may not have landed", so every usage error exits 1.
 fn parse_failure_code(error: &clap::Error) -> ExitCode {
-    if error.use_stderr() { ExitCode::from(1) } else { ExitCode::SUCCESS }
+    if error.use_stderr() {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    }
 }
 
 /// The binary is a console program so `relay send` is waited on and prints like

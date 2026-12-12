@@ -20,6 +20,16 @@ relay hands a text message to a Claude Code session, an agy session, or a Codex 
 - `<name> <cwd>` is the Codex thread with that exact name in that directory, created if none exists. `<cwd>` must be an absolute path.
 - Quote the message as one argument.
 
+By default, Relay starts an idle Codex thread, steers an active turn, and queues when steering is refused or another Codex instance owns the thread with no steerable turn available. An external writer rejection checks the newest turn and tries native steering first. The queued receipt explains why the message was queued.
+
+Use `--steer` to require an active Codex turn without starting or queueing. Use `--queue` to add directly to the queue without steering. Both flags work before or after the Codex target in `send` and `ask`. They require Codex and do not create a missing named thread.
+
+```
+@RELAY@ send --steer codex <thread id> "Check the latest diff."
+@RELAY@ send codex --queue <thread id> "Review this after the current turn."
+@RELAY@ ask --queue codex <thread id> "Reply using relay reply and this message ID."
+```
+
 When you need a reply during this turn, use `@RELAY@ ask --wait 30` in place of `@RELAY@ send` with the same arguments. Ask the recipient to reply using the message ID. The first verified reply prints here. Exit 3 means delivery succeeded and the wait expired. Late replies arrive normally. Do not resend on timeout.
 
 ## Create an agy session
@@ -46,4 +56,4 @@ Delivery confirms handoff. A reply arrives separately. The one exception is a Co
 
 Use the UUID from the `id` attribute of the opening `<cross-session-message>` tag. The `in-reply-to` attribute identifies an earlier message.
 
-Answer with `@RELAY@ reply <id> "<text>"`. Relay verifies the recipient and routes the answer to the original session. The sender name is for display. Never substitute a fresh send or search other accounts if the ID is missing or the reply fails. Report the problem instead.
+Answer with `@RELAY@ reply <id> "<text>"`. Relay verifies the recipient and routes the answer to the original session. Add `--steer` to require an active Codex turn or `--queue` to enqueue a Codex reply without steering. The sender name is for display. Never substitute a fresh send or search other accounts if the ID is missing or the reply fails. Report the problem instead.

@@ -4,29 +4,96 @@ use crate::outcome::Outcome;
 
 pub const READY: &str = "true";
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeliveryMode {
+    #[default]
+    Default,
+    Steer,
+    Queue,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Candidate {
-    Claude { pid: u32, session_id: String, config_dir: String },
-    Codex { thread_id: String },
-    Agy { conversation_id: String },
+    Claude {
+        pid: u32,
+        session_id: String,
+        config_dir: String,
+    },
+    Codex {
+        thread_id: String,
+    },
+    Agy {
+        conversation_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Target {
-    CodexName { name: String, cwd: String },
-    CodexId { thread_id: String },
-    Claude { session_id: String, config_dir: String },
-    Agy { id_or_title: String },
+    CodexName {
+        name: String,
+        cwd: String,
+    },
+    CodexId {
+        thread_id: String,
+    },
+    Claude {
+        session_id: String,
+        config_dir: String,
+    },
+    Agy {
+        id_or_title: String,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase")]
 pub enum Request {
-    Ask { caller_candidates: Vec<Candidate>, target: Target, text: String, wait: u16 },
-    Send { message_id: String, caller_candidates: Vec<Candidate>, target: Target, text: String },
-    Reply { message_id: String, caller_candidates: Vec<Candidate>, text: String, in_reply_to: String, #[serde(default)] background: bool },
+    Ask {
+        caller_candidates: Vec<Candidate>,
+        target: Target,
+        text: String,
+        wait: u16,
+    },
+    Send {
+        message_id: String,
+        caller_candidates: Vec<Candidate>,
+        target: Target,
+        text: String,
+    },
+    Reply {
+        message_id: String,
+        caller_candidates: Vec<Candidate>,
+        text: String,
+        in_reply_to: String,
+        #[serde(default)]
+        background: bool,
+    },
+    AskWithMode {
+        caller_candidates: Vec<Candidate>,
+        target: Target,
+        text: String,
+        wait: u16,
+        mode: DeliveryMode,
+    },
+    SendWithMode {
+        message_id: String,
+        caller_candidates: Vec<Candidate>,
+        target: Target,
+        text: String,
+        mode: DeliveryMode,
+    },
+    ReplyWithMode {
+        message_id: String,
+        caller_candidates: Vec<Candidate>,
+        text: String,
+        in_reply_to: String,
+        #[serde(default)]
+        background: bool,
+        mode: DeliveryMode,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]

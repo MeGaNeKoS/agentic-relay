@@ -53,6 +53,10 @@ The bridge connects to the local app server daemon on demand. It runs `codex app
 
 Codex receipts report `started`, `steered` or `queued` for successful handoffs. Desktop’s Steer preference applies to its own input. When the daemon cannot access the active turn, Relay cannot steer it.
 
+By default, Relay starts an idle thread, steers an active thread, and queues when that active turn cannot accept steering. If `thread/resume` reports the exact active writer error, Relay asks `thread/turns/list` for the newest turn and tries `turn/steer` with its ID. It queues only when no active turn is visible, the turn returns the structured nonsteerable refusal, or the turns list returns the exact thread not found error. That fallback receipt says `queued (another Codex instance owns the thread and no steerable turn was available)`. A turn moved during steering is checked once more. Other failures and uncertain steering results do not queue a duplicate.
+
+`--steer` requires an active Codex turn and never starts or queues. `--queue` adds directly to the Codex queue and never steers. Both flags work with `send`, `ask` and `reply`, in either position around the Codex target. They require a Codex destination. Explicit modes look up named threads but do not create a missing thread. The default mode keeps its existing named thread creation behavior. An `ask` still registers its direct reply route before delivery.
+
 For `ask`, the bridge registers a temporary return path before sending. It checks the reply against the recorded recipient before passing the first answer to the waiting command. A timeout or bridge restart removes the temporary path. The stored route still works for late replies.
 
 If the active turn changes during steering, Relay checks the thread again. It queues behind the same running turn or tries the new state once. A further change can return `target busy, retry`.

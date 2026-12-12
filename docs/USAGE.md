@@ -65,6 +65,18 @@ If Codex accepted the first message but couldn't name the new thread, Relay prin
 
 For help, run `relay send -h` or `relay send codex -h`. Empty messages, extra arguments and sending to yourself are refused.
 
+By default, Codex sends start an idle thread, steer an active turn, and queue when steering is refused or another Codex instance owns the thread and no steerable turn is available. An external writer rejection first checks the newest turn and attempts native steering. A queued fallback prints the reason with its receipt.
+
+Use `--steer` to require an active Codex turn without starting or queueing. Use `--queue` to add directly to the queue without steering. Both flags work before or after the Codex target in `send` and `ask`.
+
+```powershell
+relay send --steer codex THREAD_ID "Check the latest diff."
+relay send codex --queue THREAD_ID "Review this after the current turn."
+relay ask --queue codex THREAD_ID "Reply using relay reply and this message ID."
+```
+
+Explicit modes require a Codex destination. They can use a thread name and folder only when that thread already exists. They never create a missing thread.
+
 ## Wait for a reply in the current turn
 
 Use `ask` with any `send` target when the next step depends on an answer.
@@ -86,7 +98,7 @@ Which files changed?
 </cross-session-message>
 ```
 
-Claude answers with the UUID on the first body line.
+Claude answers with the UUID on the first body line. Add `--steer` to require an active Codex turn or `--queue` to enqueue a Codex reply without steering. Either flag is refused when the recorded recipient is not Codex.
 
 ```powershell
 relay reply 4a447da4-e398-41fe-bf01-16130bb7889c "Only README.md changed."
