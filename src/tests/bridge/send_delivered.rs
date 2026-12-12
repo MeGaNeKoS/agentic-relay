@@ -16,7 +16,7 @@ async fn codex_id_send_delivers_a_frame_carrying_the_message_id_and_the_reply_ad
 
     assert_eq!(outcome, Outcome::delivered());
     let text = codex.params_of("turn/start")[0]["input"][0]["text"].as_str().unwrap().to_string();
-    assert!(text.starts_with(&format!("<cross-session-message id=\"{MESSAGE_ID}\" from=\"claude {CALLER_SESSION}\" from-config-dir=\"{CALLER_CONFIG_DIR}\">")), "{text}");
+    assert!(text.starts_with(&format!("<cross-session-message id=\"{MESSAGE_ID}\" from=\"claude {CALLER_SESSION}\">")), "{text}");
     assert!(text.contains("do the thing"));
 }
 
@@ -84,7 +84,7 @@ async fn sends_to_one_thread_are_handed_off_in_the_order_they_arrived() {
     for text in ["first", "second", "third"] {
         let bridge = bridge.clone();
         sends.push(tokio::spawn(async move {
-            bridge.send(1, MESSAGE_ID, &claude_caller(), &Target::CodexId { thread_id: "t1".into() }, text).await
+            bridge.send(1, &uuid::Uuid::new_v4().to_string(), &claude_caller(), &Target::CodexId { thread_id: "t1".into() }, text).await
         }));
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }

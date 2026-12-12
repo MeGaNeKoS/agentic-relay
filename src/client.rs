@@ -140,6 +140,18 @@ pub async fn run_send(send: SendTarget) -> Result<ExitCode> {
     let message_id = Uuid::new_v4().to_string();
     let request = Request::Send { message_id: message_id.clone(), caller_candidates, target, text };
 
+    submit(request, message_id).await
+}
+
+pub async fn run_reply(in_reply_to: String, text: String) -> Result<ExitCode> {
+    let config_dir = crate::transport::claude::config_dir_from_env()?;
+    let caller_candidates = candidates_from_env(&config_dir)?;
+    let message_id = Uuid::new_v4().to_string();
+    let request = Request::Reply { message_id: message_id.clone(), caller_candidates, text, in_reply_to, background: false };
+    submit(request, message_id).await
+}
+
+async fn submit(request: Request, message_id: String) -> Result<ExitCode> {
     let response = exchange(&request).await?.unwrap_or_else(|| Response::MayNotHaveLanded {
         message_id,
         reason: "the relay server's answer never arrived".to_string(),
@@ -153,8 +165,8 @@ pub async fn run_send(send: SendTarget) -> Result<ExitCode> {
     Ok(code)
 }
 
-pub async fn send_reply(caller_candidates: Vec<Candidate>, target: Target, text: String, in_reply_to: String) -> Result<Response> {
-    let request = Request::Reply { message_id: Uuid::new_v4().to_string(), caller_candidates, target, text, in_reply_to };
+pub async fn send_reply(caller_candidates: Vec<Candidate>, text: String, in_reply_to: String) -> Result<Response> {
+    let request = Request::Reply { message_id: Uuid::new_v4().to_string(), caller_candidates, text, in_reply_to, background: true };
     exchange(&request).await?.context("no response received from relay bridge")
 }
 

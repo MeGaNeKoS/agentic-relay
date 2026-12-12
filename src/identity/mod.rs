@@ -5,9 +5,11 @@ mod resolve;
 pub use mode::Mode;
 #[cfg(test)]
 pub(crate) use name::clean_display_name;
-pub use resolve::{CallerEnvironment, Refusal, host_environment, resolve_caller};
+#[cfg(test)]
+pub use resolve::resolve_caller;
+pub use resolve::{CallerEnvironment, Refusal, host_environment, resolve_routed};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Identity {
     Claude { session_id: String, config_dir: String },
     Codex { thread_id: String },

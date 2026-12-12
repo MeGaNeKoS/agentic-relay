@@ -22,7 +22,7 @@ async fn a_missing_thread_is_started_delivered_into_then_named_in_that_order() {
     scripted_success(&codex);
     let names = NameMap::default();
 
-    let outcome = create_and_deliver(&codex, &names, NAMING_WAIT, "worker", CWD, MESSAGE_ID, FRAME).await.outcome;
+    let outcome = create_and_deliver(&codex, &names, NAMING_WAIT, "worker", CWD, (MESSAGE_ID, FRAME), |_| Ok(())).await.outcome;
 
     assert_eq!(outcome, Outcome::delivered());
     assert_eq!(codex.methods(), ["thread/start", "expect_turn_started", "turn/start", "thread/name/set"]);
@@ -33,7 +33,7 @@ async fn the_new_thread_is_started_with_only_its_cwd_and_the_turn_gets_none() {
     let codex = FakeCodex::default();
     scripted_success(&codex);
 
-    create_and_deliver(&codex, &NameMap::default(), NAMING_WAIT, "worker", CWD, MESSAGE_ID, FRAME).await.outcome;
+    create_and_deliver(&codex, &NameMap::default(), NAMING_WAIT, "worker", CWD, (MESSAGE_ID, FRAME), |_| Ok(())).await;
 
     assert_eq!(codex.params_of("thread/start")[0], json!({"cwd": CWD}));
     let turn = &codex.params_of("turn/start")[0];
@@ -51,7 +51,7 @@ async fn once_named_the_thread_is_in_the_map_for_the_next_send() {
     let codex = FakeCodex::default();
     scripted_success(&codex);
     let names = NameMap::default();
-    create_and_deliver(&codex, &names, NAMING_WAIT, "worker", CWD, MESSAGE_ID, FRAME).await.outcome;
+    create_and_deliver(&codex, &names, NAMING_WAIT, "worker", CWD, (MESSAGE_ID, FRAME), |_| Ok(())).await;
 
     codex
         .on("thread/list", Ok(listed(&[])))
@@ -70,7 +70,7 @@ async fn naming_that_fails_after_delivery_is_delivered_with_a_note_and_no_map_en
         .on("thread/unsubscribe", Ok(json!({})));
     let names = NameMap::default();
 
-    let outcome = create_and_deliver(&codex, &names, NAMING_WAIT, "worker", CWD, MESSAGE_ID, FRAME).await.outcome;
+    let outcome = create_and_deliver(&codex, &names, NAMING_WAIT, "worker", CWD, (MESSAGE_ID, FRAME), |_| Ok(())).await.outcome;
 
     let Outcome::Delivered { note: Some(note) } = outcome else { panic!("expected delivered with a note, got {outcome:?}") };
     assert!(note.contains("new-1") && note.contains("unnamed"), "{note}");

@@ -161,12 +161,22 @@ pub fn select_candidate(candidates: &[Candidate], chain: &[Ancestor], env: &dyn 
     }
 }
 
+#[cfg(test)]
 pub async fn resolve_caller(
     candidates: &[Candidate],
     cli_pid: u32,
     env: &dyn CallerEnvironment,
     codex: &dyn CodexApi,
 ) -> Result<Caller, Refusal> {
+    resolve_routed(candidates, cli_pid, env, codex).await.map(|(caller, _)| caller)
+}
+
+pub async fn resolve_routed(
+    candidates: &[Candidate],
+    cli_pid: u32,
+    env: &dyn CallerEnvironment,
+    codex: &dyn CodexApi,
+) -> Result<(Caller, Option<Ancestor>), Refusal> {
     let chain = env.ancestry(cli_pid).map_err(|e| {
         tracing::warn!("caller refused: could not inspect the calling process {cli_pid}: {e:#}");
         Refusal(format!("could not inspect the calling process {cli_pid}: {e:#}"))
@@ -174,7 +184,11 @@ pub async fn resolve_caller(
     let Selected { candidate: chosen, claude_session_name } = select_candidate(candidates, &chain, env).inspect_err(|refusal| {
         tracing::warn!("caller refused: {}; candidates {candidates:?}; chain from pid {cli_pid}: {}", refusal.0, env.describe_chain(&chain));
     })?;
-    match chosen {
+    let process = match &chosen {
+        Candidate::Claude { pid, .. } => chain.iter().find(|a| a.pid == *pid).copied(),
+        _ => None,
+    };
+    let caller = match chosen {
         Candidate::Claude { session_id, config_dir, .. } => {
             let name = claude_session_name.as_deref().and_then(clean_display_name);
             let identity = Identity::Claude { session_id, config_dir };
@@ -202,7 +216,8 @@ pub async fn resolve_caller(
             let mode = env.sender_mode(&identity);
             Ok(Caller { identity, name, mode })
         }
-    }
+    }?;
+    Ok((caller, process))
 }
 
 pub fn host_environment() -> Result<HostEnvironment, Refusal> {

@@ -9,7 +9,8 @@ use uuid::Uuid;
 
 use super::{Bridge, codex_create, codex_deliver, codex_resolve, codex_watch};
 use crate::frame;
-use crate::identity::{Caller, Identity, Refusal, resolve_caller};
+use crate::routes::Endpoint;
+use crate::identity::{Caller, Identity, Refusal, resolve_routed};
 use crate::outcome::Outcome;
 use crate::protocol::{Candidate, Target};
 use crate::transport::agy;
@@ -59,92 +60,109 @@ impl Bridge {
         if let Err(outcome) = validate(message_id, text) {
             return outcome;
         }
-        let resolved = match resolve_caller(candidates, cli_pid, &*self.env, &*self.codex).await {
+        let (resolved, process) = match resolve_routed(candidates, cli_pid, &*self.env, &*self.codex).await {
             Ok(resolved) => resolved,
             Err(Refusal(reason)) => return Outcome::failed(reason),
         };
-        let sender = resolved.identity.clone();
-        *caller = Some(sender.clone());
+        *caller = Some(resolved.identity.clone());
         let frame = frame::render_for(target, message_id, None, &resolved, text);
-        self.dispatch(&sender, target, message_id, &frame, None).await
+        let sender = Endpoint::new(resolved.identity, process);
+        if let Target::CodexName { name, cwd } = target {
+            return self.send_by_name(&sender, name, cwd, message_id, &frame).await;
+        }
+        let recipient = match self.locate(&sender.identity, target) {
+            Ok(recipient) => recipient,
+            Err(e) => return Outcome::failed(format!("{e:#}")),
+        };
+        self.dispatch(&sender, &recipient, message_id, &frame, None).await
     }
 
-    /// Verifies the caller and starts the reply in the background. The returned
-    /// error is the outcome of a reply that never started.
-    pub async fn accept_reply(
+    fn locate(&self, sender: &Identity, target: &Target) -> anyhow::Result<Endpoint> {
+        let identity = match target {
+            Target::Claude { session_id, config_dir } => {
+                if matches!(sender, Identity::Claude { session_id: own, .. } if own == session_id) {
+                    anyhow::bail!(SELF_SEND);
+                }
+                let (config_dir, session) = claude::locate(config_dir, session_id)?;
+                let process = crate::process::Ancestor { pid: session.pid, start: session.proc_start };
+                return Ok(Endpoint::new(Identity::Claude { session_id: session.session_id, config_dir }, Some(process)));
+            }
+            Target::CodexId { thread_id } => Identity::Codex { thread_id: thread_id.clone() },
+            Target::Agy { id_or_title } => {
+                let conversation_id = agy::resolve_target(&agy::summaries_db_path(&self.agy_dir), id_or_title)?;
+                Identity::Agy { conversation_id }
+            }
+            Target::CodexName { .. } => anyhow::bail!("a named Codex thread requires name lookup"),
+        };
+        Ok(Endpoint::new(identity, None))
+    }
+
+    pub async fn reply(
         self: &Arc<Self>,
         cli_pid: u32,
         message_id: &str,
         candidates: &[Candidate],
-        target: &Target,
         text: &str,
         in_reply_to: &str,
-    ) -> Result<(), Outcome> {
+        background: bool,
+    ) -> Result<Option<Outcome>, Outcome> {
         validate(message_id, text)?;
         if Uuid::parse_str(in_reply_to).is_err() {
             return Err(Outcome::failed("in_reply_to must be a UUID"));
         }
-        let resolved = resolve_caller(candidates, cli_pid, &*self.env, &*self.codex)
-            .await
-            .map_err(|Refusal(reason)| Outcome::failed(reason))?;
-        let sender = resolved.identity.clone();
-        let frame = frame::render_for(target, message_id, Some(in_reply_to), &resolved, text);
+        let (caller, process) = resolve_routed(candidates, cli_pid, &*self.env, &*self.codex)
+            .await.map_err(|Refusal(reason)| Outcome::failed(reason))?;
+        let sender = Endpoint::new(caller.identity.clone(), process);
+        let target = self.routes.sender(in_reply_to, &sender).map_err(|e| Outcome::failed(format!("{e:#}")))?;
+        let frame = frame::render_for(&reply_target(&target.identity), message_id, Some(in_reply_to), &caller, text);
+        if !background {
+            return Ok(Some(self.dispatch(&sender, &target, message_id, &frame, Some(in_reply_to)).await));
+        }
         let bridge = Arc::clone(self);
         let message_id = message_id.to_string();
         let in_reply_to = in_reply_to.to_string();
-        let target = target.clone();
         tokio::spawn(async move {
             let outcome = bridge.dispatch(&sender, &target, &message_id, &frame, Some(&in_reply_to)).await;
-            tracing::info!("reply {message_id} to {in_reply_to} from {} to {target:?}: {outcome:?}", sender.address());
+            tracing::info!("reply {message_id} to {in_reply_to}: {outcome:?}");
         });
-        Ok(())
+        Ok(None)
     }
 
-    /// `reply_to` is set for replies; an agy recipient that already holds a reply to
-    /// that frame gets no second one.
-    async fn dispatch(self: &Arc<Self>, sender: &Identity, target: &Target, message_id: &str, frame: &str, reply_to: Option<&str>) -> Outcome {
-        match target {
-            Target::Claude { session_id, config_dir } => {
-                if matches!(sender, Identity::Claude { session_id: own, .. } if own == session_id) {
-                    return Outcome::failed(SELF_SEND);
-                }
-                let _target = self.locks.acquire(format!("claude:{session_id}")).await;
-                claude::deliver_anywhere(config_dir, session_id, frame).await
-            }
-            Target::CodexId { thread_id } => self.send_to_thread(sender, thread_id, message_id, frame, reply_to.is_none()).await,
-            Target::CodexName { name, cwd } => self.send_by_name(sender, name, cwd, message_id, frame).await,
-            Target::Agy { id_or_title } => {
-                let summaries_path = agy::summaries_db_path(&self.agy_dir);
-                let conversation_id = match agy::resolve_target(&summaries_path, id_or_title) {
-                    Ok(id) => id,
-                    Err(e) => return Outcome::failed(format!("{e:#}")),
-                };
-                if *sender == (Identity::Agy { conversation_id: conversation_id.clone() }) {
-                    return Outcome::failed(SELF_SEND);
-                }
-                let _target = self.locks.acquire(format!("agy:{conversation_id}")).await;
-                // Only agy keeps a record of replies; Claude and Codex targets rely on the turn boundary alone.
-                if let Some(id) = reply_to {
-                    match agy::answered_before(&self.agy_dir, &conversation_id, id) {
-                        Ok(true) => return Outcome::Delivered { note: Some(format!("a reply to {id} is already in the conversation")) },
-                        Ok(false) => {}
-                        Err(e) => return Outcome::failed(format!("{e:#}")),
-                    }
-                }
-                agy::deliver(&self.agy_dir, &conversation_id, frame).await
-            }
-        }
-    }
-
-    /// `watched` is false for replies, so a failed reply to a reply is not reported back again.
-    async fn send_to_thread(self: &Arc<Self>, sender: &Identity, thread_id: &str, message_id: &str, frame: &str, watched: bool) -> Outcome {
-        if *sender == (Identity::Codex { thread_id: thread_id.to_string() }) {
+    async fn dispatch(self: &Arc<Self>, sender: &Endpoint, recipient: &Endpoint, id: &str, frame: &str, reply_to: Option<&str>) -> Outcome {
+        if sender.matches(recipient) {
             return Outcome::failed(SELF_SEND);
         }
-        let _target = self.locks.acquire(format!("codex:{thread_id}")).await;
-        let delivery = codex_deliver::deliver(&*self.codex, thread_id, message_id, frame).await;
-        self.settle_thread(sender, thread_id, message_id, delivery.turn_id.filter(|_| watched)).await;
-        delivery.outcome
+        let _target = self.locks.acquire(recipient.identity.address()).await;
+        if let (Identity::Agy { conversation_id }, Some(original)) = (&recipient.identity, reply_to) {
+            match agy::answered_before(&self.agy_dir, conversation_id, original) {
+                Ok(true) => return Outcome::Delivered { note: Some(format!("a reply to {original} is already in the conversation")) },
+                Ok(false) => {}
+                Err(e) => return Outcome::failed(format!("{e:#}")),
+            }
+        }
+        if let Err(e) = self.routes.record(id, sender, recipient) {
+            return Outcome::failed(format!("{e:#}"));
+        }
+        let outcome = match &recipient.identity {
+            Identity::Claude { session_id, config_dir } => match recipient.claude_process() {
+                Ok(process) => claude::deliver_exact(config_dir, session_id, process, frame).await.unwrap_or_else(|e| Outcome::failed(format!("{e:#}"))),
+                Err(e) => Outcome::failed(e.to_string()),
+            },
+            Identity::Codex { thread_id } => {
+                let delivery = codex_deliver::deliver(&*self.codex, thread_id, id, frame).await;
+                self.settle_thread(&sender.identity, thread_id, id, delivery.turn_id.filter(|_| reply_to.is_none())).await;
+                delivery.outcome
+            }
+            Identity::Agy { conversation_id } => agy::deliver(&self.agy_dir, conversation_id, frame).await,
+        };
+        self.finish_delivery(id, outcome)
+    }
+
+    fn finish_delivery(&self, id: &str, outcome: Outcome) -> Outcome {
+        if matches!(outcome, Outcome::Failed(_)) && let Err(e) = self.routes.forget(id) {
+            tracing::error!("removing undelivered route {id}: {e:#}");
+        }
+        outcome
     }
 
     /// The caller holds the thread's lock. A watched turn keeps the thread subscribed until
@@ -196,7 +214,7 @@ impl Bridge {
         Box::pin(async move {
             let turn = completed.wait().await;
             {
-                let _target = self.locks.acquire(format!("codex:{thread_id}")).await;
+                let _target = self.locks.acquire(format!("codex {thread_id}")).await;
                 if self.holds.release(thread_id) {
                     self.unsubscribe(thread_id).await;
                 }
@@ -212,24 +230,35 @@ impl Bridge {
             let target = reply_target(sender);
             let reporter = Caller { identity: Identity::Codex { thread_id: thread_id.to_string() }, name: None, mode: None };
             let frame = frame::render_for(&target, &report_id, Some(message_id), &reporter, &text);
-            let outcome = self.dispatch(&reporter.identity, &target, &report_id, &frame, Some(message_id)).await;
+            let origin = Endpoint::new(reporter.identity, None);
+            let recipient = match self.routes.sender(message_id, &origin) {
+                Ok(recipient) => recipient,
+                Err(e) => {
+                    tracing::error!("cannot route failure for {message_id}: {e:#}");
+                    return;
+                }
+            };
+            let outcome = self.dispatch(&origin, &recipient, &report_id, &frame, Some(message_id)).await;
             tracing::info!("failure report {report_id} for turn {turn_id} to {}: {outcome:?}", sender.address());
         })
     }
 
-    async fn send_by_name(self: &Arc<Self>, sender: &Identity, name: &str, cwd: &str, message_id: &str, frame: &str) -> Outcome {
+    async fn send_by_name(self: &Arc<Self>, sender: &Endpoint, name: &str, cwd: &str, message_id: &str, frame: &str) -> Outcome {
         if !Path::new(cwd).is_absolute() {
             return Outcome::failed(format!("the cwd must be an absolute path, got {cwd:?}"));
         }
         let _name = self.locks.acquire(format!("codex-name:{name}\0{}", norm_cwd(cwd))).await;
         match codex_resolve::lookup(&*self.codex, &self.names, name, cwd).await {
             Err(outcome) => outcome,
-            Ok(codex_resolve::Lookup::Found(thread_id)) => self.send_to_thread(sender, &thread_id, message_id, frame, true).await,
+            Ok(codex_resolve::Lookup::Found(thread_id)) => self.dispatch(sender, &Endpoint::new(Identity::Codex { thread_id }, None), message_id, frame, None).await,
             Ok(codex_resolve::Lookup::Missing) => {
-                let created = codex_create::create_and_deliver(&*self.codex, &self.names, TURN_STARTED_TIMEOUT, name, cwd, message_id, frame).await;
+                let created = codex_create::create_and_deliver(&*self.codex, &self.names, TURN_STARTED_TIMEOUT, name, cwd, (message_id, frame), |id| {
+                    self.routes.record(message_id, sender, &Endpoint::new(Identity::Codex { thread_id: id.to_string() }, None))
+                }).await;
                 if let Some(thread_id) = created.thread_id {
-                    let _target = self.locks.acquire(format!("codex:{thread_id}")).await;
-                    self.settle_thread(sender, &thread_id, message_id, created.turn_id).await;
+                    let _target = self.locks.acquire(format!("codex {thread_id}")).await;
+                    self.settle_thread(&sender.identity, &thread_id, message_id, created.turn_id).await;
+                    return self.finish_delivery(message_id, created.outcome);
                 }
                 created.outcome
             }

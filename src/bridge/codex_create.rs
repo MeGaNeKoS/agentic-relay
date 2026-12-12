@@ -29,8 +29,8 @@ pub async fn create_and_deliver(
     naming_wait: Duration,
     name: &str,
     cwd: &str,
-    message_id: &str,
-    frame: &str,
+    message: (&str, &str),
+    register: impl FnOnce(&str) -> anyhow::Result<()>,
 ) -> Created {
     let started = match codex.call("thread/start", json!({"cwd": cwd})).await {
         Ok(started) => started,
@@ -45,7 +45,10 @@ pub async fn create_and_deliver(
         return Created::failed(Outcome::failed("thread/start answered with no thread id"));
     };
 
-    let (outcome, turn_id) = deliver_then_name(codex, names, naming_wait, thread_id, name, cwd, (message_id, frame)).await;
+    if let Err(e) = register(thread_id) {
+        return Created::failed(Outcome::failed(format!("{e:#}")));
+    }
+    let (outcome, turn_id) = deliver_then_name(codex, names, naming_wait, thread_id, name, cwd, message).await;
     Created { outcome, thread_id: Some(thread_id.to_string()), turn_id }
 }
 

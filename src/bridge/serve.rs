@@ -36,10 +36,10 @@ async fn respond(conn: &Stream, bridge: &Arc<Bridge>) -> Response {
             let outcome = bridge.send(cli_pid, &message_id, &caller_candidates, &target, &text).await;
             Response::from_outcome(message_id, outcome)
         }
-        Request::Reply { message_id, caller_candidates, target, text, in_reply_to } => {
-            match bridge.accept_reply(cli_pid, &message_id, &caller_candidates, &target, &text, &in_reply_to).await {
-                Ok(()) => Response::Accepted { message_id },
-                Err(outcome) => Response::from_outcome(message_id, outcome),
+        Request::Reply { message_id, caller_candidates, text, in_reply_to, background } => {
+            match bridge.reply(cli_pid, &message_id, &caller_candidates, &text, &in_reply_to, background).await {
+                Ok(None) => Response::Accepted { message_id },
+                Ok(Some(outcome)) | Err(outcome) => Response::from_outcome(message_id, outcome),
             }
         }
     }

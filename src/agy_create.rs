@@ -17,7 +17,7 @@ use anyhow::{Context, anyhow, bail};
 #[cfg(windows)]
 use crate::frame;
 #[cfg(windows)]
-use crate::identity::{Caller, CallerEnvironment, Refusal, host_environment, resolve_caller};
+use crate::identity::{Caller, CallerEnvironment, Refusal, host_environment, resolve_routed};
 #[cfg(windows)]
 use crate::protocol::Candidate;
 #[cfg(windows)]
@@ -38,12 +38,12 @@ const IDENTITY_VARIABLES: [&str; 4] = ["CLAUDE_PID", "CLAUDE_CODE_SESSION_ID", "
 /// agy opens its conversation on the first prompt, not at start, so the brief is that prompt.
 /// It is framed as a message from the verified caller, so agy's Stop hook sends the reply back to the caller.
 #[cfg(windows)]
-pub(crate) async fn opening_prompt(brief: &str, candidates: &[Candidate], pid: u32, env: &dyn CallerEnvironment, codex: &dyn CodexApi) -> Result<String> {
+pub(crate) async fn opening_prompt(brief: &str, candidates: &[Candidate], pid: u32, env: &dyn CallerEnvironment, codex: &dyn CodexApi) -> Result<(String, crate::routes::Endpoint)> {
     if brief.trim().is_empty() {
         bail!("the brief is empty");
     }
-    let Caller { identity, name, .. } = resolve_caller(candidates, pid, env, codex).await.map_err(|Refusal(reason)| anyhow!(reason))?;
-    Ok(frame::render(&uuid::Uuid::new_v4().to_string(), &identity, name.as_deref(), brief))
+    let (Caller { identity, name, .. }, process) = resolve_routed(candidates, pid, env, codex).await.map_err(|Refusal(reason)| anyhow!(reason))?;
+    Ok((frame::render(&uuid::Uuid::new_v4().to_string(), &identity, name.as_deref(), brief), crate::routes::Endpoint::new(identity, process)))
 }
 
 #[cfg(windows)]
@@ -51,8 +51,10 @@ pub async fn run(brief: &str) -> Result<ExitCode> {
     let config_dir = crate::transport::claude::config_dir_from_env()?;
     let candidates = crate::client::candidates_from_env(&config_dir)?;
     let env = host_environment().map_err(|Refusal(reason)| anyhow!(reason))?;
-    let prompt = opening_prompt(brief, &candidates, std::process::id(), &env, &*CodexClient::new("relay")).await?;
+    let (prompt, sender) = opening_prompt(brief, &candidates, std::process::id(), &env, &*CodexClient::new("relay")).await?;
 
+    let routes = crate::routes::Routes::open()?;
+    let message_id = frame::extract_id(&prompt).context("missing opening message ID")?;
     let agy_path = which::which("agy.exe").context("agy.exe not found on PATH")?;
     crate::launcher::check_csrf_flag_supported(&agy_path)?;
 
@@ -80,6 +82,8 @@ pub async fn run(brief: &str) -> Result<ExitCode> {
         ready_conversation(&log_dir, &log_path, crate::process::start_time)
     })
     .with_context(|| format!("agy window (relay pid {}) did not report a conversation", window.pid))?;
+    let recipient = crate::routes::Endpoint::new(crate::identity::Identity::Agy { conversation_id: id.clone() }, None);
+    routes.record(message_id, &sender, &recipient)?;
     println!("{id}");
     Ok(ExitCode::SUCCESS)
 }

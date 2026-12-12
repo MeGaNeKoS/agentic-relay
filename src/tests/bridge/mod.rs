@@ -257,7 +257,7 @@ pub(super) fn claude_caller() -> Vec<Candidate> {
 }
 
 pub(super) fn bridge(codex: &Arc<FakeCodex>, env: Arc<dyn CallerEnvironment>) -> Arc<Bridge> {
-    Arc::new(Bridge::new(codex.clone(), env, std::env::temp_dir().join("relay-test-no-agy")))
+    Arc::new(Bridge::new(codex.clone(), env, std::env::temp_dir().join("relay-test-no-agy"), crate::routes::Routes::new(rusqlite::Connection::open_in_memory().unwrap()).unwrap()))
 }
 
 pub(super) fn bridge_for_claude_caller(codex: &Arc<FakeCodex>) -> Arc<Bridge> {

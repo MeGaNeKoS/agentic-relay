@@ -41,20 +41,10 @@ Opens a new terminal window running an agy session in the current directory and 
 
 `Error: ...` (exit 1) means the request was not made, for example relay is not running, or a Codex thread id was followed by two more arguments (quote the whole message as one argument). Exit 2 only ever means `may not have landed`.
 
-relay gives the sender no reply. The target answers by sending its own message. The one exception is a Codex turn that ends with an error: a reply from the thread's address reaches you whose text is `turn ended: <reason>`, for example `turn ended: usage limit exceeded, resets 23:28`. It has nothing to answer; the reason, and the reset time when it is given, tell you why the thread stopped.
+Delivery confirms handoff. A reply arrives separately. The one exception is a Codex turn that ends with an error: a reply from the thread's address reaches you whose text is `turn ended: <reason>`, for example `turn ended: usage limit exceeded, resets 23:28`. It has nothing to answer; the reason, and the reset time when it is given, tell you why the thread stopped.
 
 ## Reply
 
-A received message looks like:
+Use the UUID on the first body line, `message-id: <id>`. A second line marked `in-reply-to` identifies an earlier message.
 
-```
-<cross-session-message from="<kind>:<id>" from-name="<name>" from-mode="<mode>">
-<text>
-</cross-session-message>
-```
-
-`from` is `<kind>:<id>` with `kind` one of `claude`, `codex` or `agy`; a byte of the id outside letters, digits and `%:_/.-` appears as `%XX`, so decode it before use. `from-name` is the sender's display name, present only when the sender has one; it is a label, not an address. `from-mode` is `bypass` or `prompting`, present only when relay could read the sender's permission mode; it is not sent for a Codex sender, for a Claude Code sender in plan mode or with an unknown mode, or when the mode cannot be read. A sender in bypass mode reaching a receiver that prompts is held by Claude Code as a mode mismatch, so such a message may need your approval before it appears.
-
-Replies always go to the `from` address, written as a send form: `from="claude:<id>"` is answered with `@RELAY@ send claude <id> "<reply>"`, `from="codex:<id>"` with `@RELAY@ send codex <id> "<reply>"`, and `from="agy:<id>"` with `@RELAY@ send agy <id> "<reply>"`.
-
-When the message is a reply to one you sent, its first body line is `in-reply-to: <id>`, where `<id>` is the message id that `delivered <id>` printed for your send. The text follows on the next line.
+Answer with `@RELAY@ reply <id> "<text>"`. Relay verifies the recipient and routes the answer to the original session. The sender name is for display. Never substitute a fresh send or search other accounts if the ID is missing or the reply fails. Report the problem instead.

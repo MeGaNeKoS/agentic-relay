@@ -30,11 +30,12 @@ pub struct Bridge {
     locks: KeyedLocks,
     names: NameMap,
     holds: codex_watch::Holds,
+    routes: crate::routes::Routes,
 }
 
 impl Bridge {
-    pub fn new(codex: Arc<dyn CodexApi>, env: Arc<dyn CallerEnvironment>, agy_dir: PathBuf) -> Self {
-        Self { codex, env, agy_dir, locks: KeyedLocks::default(), names: NameMap::default(), holds: codex_watch::Holds::default() }
+    pub fn new(codex: Arc<dyn CodexApi>, env: Arc<dyn CallerEnvironment>, agy_dir: PathBuf, routes: crate::routes::Routes) -> Self {
+        Self { codex, env, agy_dir, routes, locks: KeyedLocks::default(), names: NameMap::default(), holds: codex_watch::Holds::default() }
     }
 
     pub async fn run() -> Result<()> {
@@ -43,7 +44,7 @@ impl Bridge {
             Err(refusal) => bail!("{}", refusal.0),
         };
         let agy_dir = env.agy_dir.clone();
-        let bridge = Arc::new(Self::new(CodexClient::new("relay"), Arc::new(env), agy_dir));
+        let bridge = Arc::new(Self::new(CodexClient::new("relay"), Arc::new(env), agy_dir, crate::routes::Routes::open()?));
 
         let listener = crate::local_endpoint::bind()?;
         tracing::info!("relay listening");

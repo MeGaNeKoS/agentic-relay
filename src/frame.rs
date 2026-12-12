@@ -5,7 +5,6 @@ use crate::protocol::Target;
 
 const OPEN: &str = "<cross-session-message";
 const CLOSE: &str = "</cross-session-message>";
-const CONFIG_DIR_ATTR: &str = "from-config-dir=";
 
 pub fn render(message_id: &str, sender: &Identity, from_name: Option<&str>, text: &str) -> String {
     render_with(message_id, None, sender, from_name, text)
@@ -23,7 +22,7 @@ const REPLY_ID_PREFIX: &str = "in-reply-to: ";
 pub fn render_for(target: &Target, message_id: &str, in_reply_to: Option<&str>, sender: &Caller, text: &str) -> String {
     let name = sender.name.as_deref();
     match (target, in_reply_to) {
-        (Target::Claude { .. }, _) => render_strict(in_reply_to, sender, text),
+        (Target::Claude { .. }, _) => render_strict(message_id, in_reply_to, sender, text),
         (_, None) => render(message_id, &sender.identity, name, text),
         (_, Some(in_reply_to)) => render_reply(message_id, in_reply_to, &sender.identity, name, text),
     }
@@ -42,24 +41,20 @@ fn from_label(sender: &Identity) -> String {
     label
 }
 
-fn render_strict(in_reply_to: Option<&str>, sender: &Caller, text: &str) -> String {
+fn render_strict(message_id: &str, in_reply_to: Option<&str>, sender: &Caller, text: &str) -> String {
     let from_name = sender.name.as_deref().map(|name| format!(" from-name=\"{name}\"")).unwrap_or_default();
     let from_mode = sender.mode.map(|mode| format!(" from-mode=\"{}\"", mode.attr())).unwrap_or_default();
     let body = match in_reply_to {
         Some(id) => format!("{REPLY_ID_PREFIX}{id}\n{text}"),
         None => text.to_string(),
     };
-    format!("{OPEN} from=\"{}\"{from_name}{from_mode}>\n{body}\n{CLOSE}", from_label(&sender.identity))
+    format!("{OPEN} from=\"{}\"{from_name}{from_mode}>\nmessage-id: {message_id}\n{body}\n{CLOSE}", from_label(&sender.identity))
 }
 
 fn render_with(message_id: &str, in_reply_to: Option<&str>, sender: &Identity, from_name: Option<&str>, text: &str) -> String {
     let in_reply_to = in_reply_to.map(|id| format!(" in-reply-to=\"{id}\"")).unwrap_or_default();
     let from_name = from_name.map(|name| format!(" from-name=\"{name}\"")).unwrap_or_default();
-    let config_dir = match sender {
-        Identity::Claude { config_dir, .. } => format!(" {CONFIG_DIR_ATTR}\"{config_dir}\""),
-        _ => String::new(),
-    };
-    format!("{OPEN} id=\"{message_id}\"{in_reply_to} from=\"{}\"{from_name}{config_dir}>\n{text}\n{CLOSE}", sender.address())
+    format!("{OPEN} id=\"{message_id}\"{in_reply_to} from=\"{}\"{from_name}>\n{text}\n{CLOSE}", sender.address())
 }
 
 pub fn extract_id(frame: &str) -> Option<&str> {
@@ -77,33 +72,6 @@ pub fn is_reply(frame: &str) -> bool {
 fn header(frame: &str) -> Option<&str> {
     let end = frame.find('>')?;
     Some(&frame[..end])
-}
-
-pub fn extract_reply_metadata(frame: &str) -> Option<(&str, Target)> {
-    let id = extract_id(frame)?;
-    let from_prefix = "from=\"";
-    let from_start = frame.find(from_prefix)? + from_prefix.len();
-    let rest = &frame[from_start..];
-    let from_end = rest.find('"')?;
-    let from_val = &rest[..from_end];
-
-    let mut parts = from_val.split_whitespace();
-    let kind = parts.next()?;
-    let addr = parts.next()?;
-
-    let target = match kind {
-        "claude" => {
-            let attr = format!(" {CONFIG_DIR_ATTR}\"");
-            let header = header(frame)?;
-            let start = header.find(&attr)? + attr.len();
-            let dir = &header[start..];
-            Target::Claude { session_id: addr.to_string(), config_dir: dir[..dir.find('"')?].to_string() }
-        }
-        "codex" => Target::CodexId { thread_id: addr.to_string() },
-        "agy" => Target::Agy { id_or_title: addr.to_string() },
-        _ => return None,
-    };
-    Some((id, target))
 }
 
 /// Splits text into its complete cross-session frames. Text outside frames is ignored.

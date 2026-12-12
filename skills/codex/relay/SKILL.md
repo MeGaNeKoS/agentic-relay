@@ -5,7 +5,7 @@ description: "Use to send a message to a Claude Code session, an agy session, or
 
 # relay
 
-relay hands a text message to a Claude Code session, an agy session, or a Codex thread. relay finds a Claude Code session in the config dir named by the message you answer, or in a dir listed in `claude-config-dirs.txt` in the `relay` folder of the platform config directory (`%APPDATA%\relay\` on Windows); to reach sessions under another config dir, append its absolute path as a line to that file.
+relay hands a text message to a Claude Code session, an agy session, or a Codex thread. relay finds a Claude Code session in your own config directory for new sends, or in a dir listed in `claude-config-dirs.txt` in the `relay` folder of the platform config directory (`%APPDATA%\relay\` on Windows); to reach sessions under another config dir, append its absolute path as a line to that file.
 
 ## Send
 
@@ -38,16 +38,10 @@ Opens a new terminal window running an agy session in the current directory and 
 
 `Error: ...` (exit 1) means the request was not made, for example relay is not running.
 
-relay gives the sender no reply. The target answers by sending its own message. The one exception is a Codex turn that ends with an error: a reply from the thread's address reaches you whose text is `turn ended: <reason>`, for example `turn ended: usage limit exceeded, resets 23:28`. It has nothing to answer; the reason, and the reset time when it is given, tell you why the thread stopped.
+Delivery confirms handoff. A reply arrives separately. The one exception is a Codex turn that ends with an error: a reply from the thread's address reaches you whose text is `turn ended: <reason>`, for example `turn ended: usage limit exceeded, resets 23:28`. It has nothing to answer; the reason, and the reset time when it is given, tell you why the thread stopped.
 
 ## Reply
 
-A received message looks like:
+Use the UUID from the `id` attribute of the opening `<cross-session-message>` tag. The `in-reply-to` attribute identifies an earlier message.
 
-```
-<cross-session-message id="<id>" from="claude <session id>">
-<text>
-</cross-session-message>
-```
-
-The `from` value is the sender's address. A `from-name="<name>"` attribute after it is the sender's display name, present only when the sender has one; it is a label, not an address. Answer with the same command and that address: `@RELAY@ send claude <session id> "<reply>"`, `@RELAY@ send codex <thread id> "<reply>"`, or `@RELAY@ send agy <conversation id> "<reply>"`. Replies always go to the `from` address.
+Answer with `@RELAY@ reply <id> "<text>"`. Relay verifies the recipient and routes the answer to the original session. The sender name is for display. Never substitute a fresh send or search other accounts if the ID is missing or the reply fails. Report the problem instead.

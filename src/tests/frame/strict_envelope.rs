@@ -16,7 +16,7 @@ fn a_claude_bound_frame_carries_from_then_from_name_then_from_mode() {
 
     assert_eq!(
         frame,
-        "<cross-session-message from=\"agy:conv-1\" from-name=\"refactor plan\" from-mode=\"bypass\">\nhello\n</cross-session-message>"
+        "<cross-session-message from=\"agy:conv-1\" from-name=\"refactor plan\" from-mode=\"bypass\">\nmessage-id: m-1\nhello\n</cross-session-message>"
     );
 }
 
@@ -24,7 +24,7 @@ fn a_claude_bound_frame_carries_from_then_from_name_then_from_mode() {
 fn a_prompting_sender_is_stamped_prompting() {
     let frame = render_for(&claude_target(), "m-1", None, &agy_caller(None, Some(Mode::Prompting)), "hello");
 
-    assert_eq!(frame, "<cross-session-message from=\"agy:conv-1\" from-mode=\"prompting\">\nhello\n</cross-session-message>");
+    assert_eq!(frame, "<cross-session-message from=\"agy:conv-1\" from-mode=\"prompting\">\nmessage-id: m-1\nhello\n</cross-session-message>");
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn a_claude_sender_is_addressed_by_its_session_id_without_a_space() {
     let sender = Caller { identity: Identity::Claude { session_id: "s1".into(), config_dir: "C:/cfg".into() }, name: None, mode: None };
     let frame = render_for(&claude_target(), "m-1", None, &sender, "hello");
 
-    assert_eq!(frame, "<cross-session-message from=\"claude:s1\">\nhello\n</cross-session-message>");
+    assert_eq!(frame, "<cross-session-message from=\"claude:s1\">\nmessage-id: m-1\nhello\n</cross-session-message>");
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn a_codex_sender_is_addressed_by_its_thread_id() {
     let sender = Caller { identity: Identity::Codex { thread_id: "th-1".into() }, name: Some("worker".into()), mode: None };
     let frame = render_for(&claude_target(), "m-1", None, &sender, "hello");
 
-    assert_eq!(frame, "<cross-session-message from=\"codex:th-1\" from-name=\"worker\">\nhello\n</cross-session-message>");
+    assert_eq!(frame, "<cross-session-message from=\"codex:th-1\" from-name=\"worker\">\nmessage-id: m-1\nhello\n</cross-session-message>");
 }
 
 #[test]

@@ -10,7 +10,7 @@ use super::transcript::{self, TranscriptRecord};
 use crate::client;
 use crate::frame;
 use crate::logging;
-use crate::protocol::{Candidate, Response, Target};
+use crate::protocol::{Candidate, Response};
 
 const MODEL_STOP: &str = "model_stop";
 const NO_TOOL_CALL: &str = "NO_TOOL_CALL";
@@ -53,8 +53,8 @@ async fn handle_stop(input: &StopHookInput) -> Result<()> {
     let candidates = vec![Candidate::Agy {
         conversation_id: input.conversation_id.clone(),
     }];
-    for (frame_id, target) in frames {
-        match client::send_reply(candidates.clone(), target, body.clone(), frame_id.clone()).await {
+    for frame_id in frames {
+        match client::send_reply(candidates.clone(), body.clone(), frame_id.clone()).await {
             Ok(Response::Accepted { .. }) => info!("reply to {frame_id} accepted by the relay bridge"),
             Ok(other) => error!("reply to {frame_id} was not accepted: {other:?}"),
             Err(e) => error!("reply to {frame_id} could not reach the relay bridge: {e:#}"),
@@ -63,8 +63,7 @@ async fn handle_stop(input: &StopHookInput) -> Result<()> {
     Ok(())
 }
 
-/// The message ids and senders of the non-reply frames received in the turn.
-pub(super) fn frames_in(turn: &[&TranscriptRecord]) -> Result<Vec<(String, Target)>> {
+pub(super) fn frames_in(turn: &[&TranscriptRecord]) -> Result<Vec<String>> {
     let mut frames = Vec::new();
     for record in turn.iter().filter(|record| record.record_type == "USER_INPUT") {
         let at_step = || format!("cross-session frame in step {}", record.step_index);
@@ -72,9 +71,9 @@ pub(super) fn frames_in(turn: &[&TranscriptRecord]) -> Result<Vec<(String, Targe
             if frame::is_reply(text) {
                 continue;
             }
-            let (id, target) = frame::extract_reply_metadata(text)
+            let id = frame::extract_id(text)
                 .with_context(|| format!("malformed {}", at_step()))?;
-            frames.push((id.to_string(), target));
+            frames.push(id.to_string());
         }
     }
     Ok(frames)

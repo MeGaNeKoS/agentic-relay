@@ -41,5 +41,5 @@ async fn a_named_sender_puts_from_name_in_the_delivered_frame() {
 
     assert_eq!(outcome, Outcome::delivered());
     let text = codex.params_of("turn/start")[0]["input"][0]["text"].as_str().unwrap().to_string();
-    assert!(text.starts_with(&format!("<cross-session-message id=\"{MESSAGE_ID}\" from=\"claude {CALLER_SESSION}\" from-name=\"planner\" from-config-dir=\"{CALLER_CONFIG_DIR}\">")), "{text}");
+    assert!(text.starts_with(&format!("<cross-session-message id=\"{MESSAGE_ID}\" from=\"claude {CALLER_SESSION}\" from-name=\"planner\">")), "{text}");
 }

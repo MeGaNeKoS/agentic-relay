@@ -35,7 +35,7 @@ fn the_binarys_parser_accepts_every_adversarial_name_and_the_rerender_is_byte_id
 
         let captures = parser.captures(&frame).unwrap_or_else(|| panic!("parser rejected {frame:?}"));
         assert_eq!(rerender(&captures), frame);
-        assert_eq!(&captures[8], "in-reply-to: m-0\nline one\nline two");
+        assert_eq!(&captures[8], "message-id: m-1\nin-reply-to: m-0\nline one\nline two");
         accepted += 1;
     }
 

@@ -5,7 +5,7 @@ description: "Use to send a message to a Claude Code session, a Codex thread, or
 
 # relay
 
-relay hands a text message to a Claude Code session, a Codex thread, or an agy session. relay finds a Claude Code session in the config dir named by the message you answer, or in a dir listed in `claude-config-dirs.txt` in the `relay` folder of the platform config directory (`%APPDATA%\relay\` on Windows); to reach sessions under another config dir, append its absolute path as a line to that file.
+relay hands a text message to a Claude Code session, a Codex thread, or an agy session. relay finds a Claude Code session in your own config directory for new sends, or in a dir listed in `claude-config-dirs.txt` in the `relay` folder of the platform config directory (`%APPDATA%\relay\` on Windows); to reach sessions under another config dir, append its absolute path as a line to that file.
 
 ## Send
 
@@ -38,16 +38,8 @@ Opens a new terminal window running an agy session in the current directory and 
 
 `Error: ...` (exit 1) means the request was not made, for example relay is not running.
 
-relay gives the sender no reply. The target answers by sending its own message.
+Delivery confirms handoff. A reply arrives separately.
 
 ## Reply
 
-A received message looks like:
-
-```
-<cross-session-message id="<id>" from="claude <session id>">
-<text>
-</cross-session-message>
-```
-
-Do not send a manual reply with `@RELAY@ send`. Your final response for the turn is automatically framed and sent back to the sender as the reply. Use `@RELAY@ send` only when you need to initiate a new conversation.
+The Stop hook replies automatically to each new message by ID. Write the answer in your final response. Do not duplicate it with a manual send. The hook skips replies. To answer a reply explicitly, use `@RELAY@ reply <id> "<text>"` with the current message ID.

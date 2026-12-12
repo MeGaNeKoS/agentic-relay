@@ -13,6 +13,10 @@ async fn a_failed_turn_is_reported_to_the_sender_thread() {
         .on("turn/start", Ok(json!({"turn": {"id": "r1"}})))
         .on("thread/unsubscribe", Ok(json!({})));
     let bridge = bridge_for_claude_caller(&codex);
+    use crate::routes::Endpoint;
+    let lead = Endpoint::new(Identity::Codex { thread_id: "lead".into() }, None);
+    let worker = Endpoint::new(Identity::Codex { thread_id: "t1".into() }, None);
+    bridge.routes.record(MESSAGE_ID, &lead, &worker).unwrap();
     let completed = codex.expect_turn_completed("u1").await.unwrap();
     codex.finish_turn("u1", json!({"id": "u1", "status": "failed", "error": {"message": "busy", "codexErrorInfo": "serverOverloaded"}}));
 

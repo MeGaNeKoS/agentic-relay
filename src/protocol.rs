@@ -23,7 +23,7 @@ pub enum Target {
 #[serde(tag = "action", rename_all = "lowercase")]
 pub enum Request {
     Send { message_id: String, caller_candidates: Vec<Candidate>, target: Target, text: String },
-    Reply { message_id: String, caller_candidates: Vec<Candidate>, target: Target, text: String, in_reply_to: String },
+    Reply { message_id: String, caller_candidates: Vec<Candidate>, text: String, in_reply_to: String, #[serde(default)] background: bool },
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,4 @@
 use super::*;
-use crate::protocol::Target;
 use crate::transport::agy::stop_hook::frames_in;
 
 #[test]
@@ -11,8 +10,5 @@ fn frames_in_returns_the_non_reply_frames_of_the_turn() {
 
     let frames = frames_in(&turn).unwrap();
 
-    assert_eq!(
-        frames,
-        vec![(MESSAGE_ID.to_string(), Target::Claude { session_id: "s1".to_string(), config_dir: "C:/cfg".to_string() })]
-    );
+    assert_eq!(frames, vec![MESSAGE_ID.to_string()]);
 }

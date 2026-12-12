@@ -106,13 +106,19 @@ A wrong call is an argument error: an unknown target, no target, or a missing or
 
 A message may start with `-` (`relay send claude <id> "- done"`). A dash in an id position is an unknown flag and is refused.
 
-Where ids come from: a command run by Claude Code has `CLAUDE_PID` and `CLAUDE_CODE_SESSION_ID` in its environment (and `CLAUDE_CONFIG_DIR` when the session runs under a config dir other than `~/.claude`), a command run by Codex has `CODEX_THREAD_ID`, and a command run by agy has `ANTIGRAVITY_CONVERSATION_ID`. The session id is the value of `CLAUDE_CODE_SESSION_ID`, the thread id the value of `CODEX_THREAD_ID`, and the conversation id the value of `ANTIGRAVITY_CONVERSATION_ID`. The sender's address is also printed at the top of every message you receive, ready to answer.
+Where ids come from: a command run by Claude Code has `CLAUDE_PID` and `CLAUDE_CODE_SESSION_ID` in its environment (and `CLAUDE_CONFIG_DIR` when the session runs under a config dir other than `~/.claude`), a command run by Codex has `CODEX_THREAD_ID`, and a command run by agy has `ANTIGRAVITY_CONVERSATION_ID`. The session id is the value of `CLAUDE_CODE_SESSION_ID`, the thread id the value of `CODEX_THREAD_ID`, and the conversation id the value of `ANTIGRAVITY_CONVERSATION_ID`. The sender's address is also printed at the top of every message you receive, for reference.
 
 By name:
 
 - `<name>` is matched exactly; `<cwd>` must be an absolute path (`F:\work\app`, not `.`), and a relative one is refused. Case, `\` against `/` and a trailing separator do not matter.
 - If no thread matches, relay creates one: started in `<cwd>` with the model, sandbox and approval policy from the user's Codex configuration, given the message as its first turn and then named. A second send to the same name and cwd finds that thread.
 - If naming fails or does not happen within 30 seconds, the send is still `delivered` and prints a note with the unnamed thread's id. That thread stays unnamed and relay does not record it, so a second send to the same name and cwd creates another thread; send to the unnamed thread by its id instead.
+
+## Reply
+
+`relay reply <message-id> "<text>"` sends an answer to the original session. Use the incoming message ID, including when answering a reply. Relay verifies the caller against the original recipient. For Claude, the recorded session ID, config directory, PID and start time identify the process. Two paths to the same sessions directory are accepted for the same live process. A missing route or a changed process fails the reply. Relay never searches other accounts for a reply.
+
+Windows stores message IDs and endpoint metadata in `%LOCALAPPDATA%\relay\routes.sqlite3`. No message body or peer token is stored there. Records survive restarts and have no automatic expiry. Deleting the database with the bridge stopped removes all reply routes.
 
 ## Results and exit codes
 
@@ -147,13 +153,14 @@ That is the frame for a Codex or agy receiver. A Claude Code receiver gets Claud
 
 ```
 <cross-session-message from="agy:<conversation id>" from-name="<name>" from-mode="bypass">
+message-id: <message id>
 <message>
 </cross-session-message>
 ```
 
-Here `from` is `<kind>:<id>` without spaces (a byte outside letters, digits and `%:_/.-` is written `%XX`), and there is no `id`, `in-reply-to` or `from-config-dir`. A reply to a Claude Code receiver carries the id it answers as the first line of the body, `in-reply-to: <id>`, then the text. `from-mode` is `bypass` or `prompting`, stamped from the sender's permission mode: for a Claude Code sender, whichever is later in its transcript (`<config dir>/projects/<project>/<session id>.jsonl`) of the last `permission-mode` record and the last user entry's `permissionMode` (`bypassPermissions` is `bypass`; `default`, `acceptEdits`, `auto` and `dontAsk` are `prompting`; `plan` and any other value are not stamped); for an agy sender, `toolPermission` on the `CLI settings initialized` line of the log of the agy process that owns the conversation (`always-proceed` is `bypass`; `request-review` and `strict` are `prompting`; anything else is not stamped); a Codex sender is not stamped. A mode change in the middle of a turn shows only after Claude Code writes its next transcript record. A failure to read the mode omits the stamp and never fails the send. Claude Code holds a message whose `from-mode` differs from the receiver's own mode as a mode mismatch, so a bypass sender to a prompting Claude Code receiver is held.
+Here `from` is `<kind>:<id>` without spaces (a byte outside letters, digits and `%:_/.-` is written `%XX`), and there is no `id`, `in-reply-to` or `from-config-dir`. A reply to a Claude Code receiver carries the id it answers as the second line of the body, `in-reply-to: <id>`, then the text. `from-mode` is `bypass` or `prompting`, stamped from the sender's permission mode: for a Claude Code sender, whichever is later in its transcript (`<config dir>/projects/<project>/<session id>.jsonl`) of the last `permission-mode` record and the last user entry's `permissionMode` (`bypassPermissions` is `bypass`; `default`, `acceptEdits`, `auto` and `dontAsk` are `prompting`; `plan` and any other value are not stamped); for an agy sender, `toolPermission` on the `CLI settings initialized` line of the log of the agy process that owns the conversation (`always-proceed` is `bypass`; `request-review` and `strict` are `prompting`; anything else is not stamped); a Codex sender is not stamped. A mode change in the middle of a turn shows only after Claude Code writes its next transcript record. A failure to read the mode omits the stamp and never fails the send. Claude Code holds a message whose `from-mode` differs from the receiver's own mode as a mode mismatch, so a bypass sender to a prompting Claude Code receiver is held.
 
-`from` is the sender's address: pass it to `relay send` to answer. In the Codex and agy frame, a frame from a Claude Code session also carries `from-config-dir="<config dir>"`, the sender's `CLAUDE_CONFIG_DIR` (default `~/.claude`); replies use it to find the sender's session files and need no `CLAUDE_CONFIG_DIR` of their own. When the sender has a display name, a `from-name="<name>"` attribute follows `from`; it is absent when the sender has none. Replies always go to the `from` address, never to the name.
+The `from` and `from-name` fields identify the sender for display. Reply with the current message ID. Claude receives it on the first body line. Codex and agy receive it in the `id` attribute. Config directories stay local.
 
 relay reads the name on every send: from the `name` field of the Claude Code session file `<config dir>/sessions/<pid>.json`, from the Codex `thread/read` answer (`thread.name`, or `thread.agentNickname` when the thread has no name), or from the agy title in `conversation_summaries.db`. It removes `"`, `<`, `>` and control, format, line separator and paragraph separator characters, trims the result, and cuts a name longer than 64 characters to its first 64 followed by `…` (U+2026). A name that is empty after cleaning is omitted.
 
