@@ -65,6 +65,7 @@ relay resumes the thread (the daemon loads it if it was unloaded) and acts on it
 - idle: a new turn starts with the message.
 - active: the message is steered into the running turn (Codex's `turn/steer`).
 - active but the turn cannot be steered: the message is queued behind the turn.
+- another instance owns the thread, including ChatGPT Desktop: relay queues the message for that instance. The owner decides when to start the turn.
 - system error: the send fails.
 
 If the steer fails because the turn ended or was replaced, relay resumes again. If the same turn is still running it queues the message; otherwise it acts on the new status once more, and a second steer failure fails the send as `target busy, retry`.

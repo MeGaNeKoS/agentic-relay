@@ -26,7 +26,7 @@ pub async fn deliver(codex: &dyn CodexApi, thread_id: &str, message_id: &str, fr
 }
 
 async fn deliver_inner(codex: &dyn CodexApi, thread_id: &str, message_id: &str, frame: &str) -> Outcome {
-    let first = match resume(codex, thread_id).await {
+    let first = match resume_or_queue(codex, thread_id, message_id, frame).await {
         Ok(resumed) => resumed,
         Err(outcome) => return outcome,
     };
@@ -35,7 +35,7 @@ async fn deliver_inner(codex: &dyn CodexApi, thread_id: &str, message_id: &str, 
         Step::SteerRefused { turn_id } => turn_id,
     };
 
-    let second = match resume(codex, thread_id).await {
+    let second = match resume_or_queue(codex, thread_id, message_id, frame).await {
         Ok(resumed) => resumed,
         Err(outcome) => return outcome,
     };
@@ -49,8 +49,14 @@ async fn deliver_inner(codex: &dyn CodexApi, thread_id: &str, message_id: &str, 
     }
 }
 
-async fn resume(codex: &dyn CodexApi, thread_id: &str) -> Result<Value, Outcome> {
-    codex.call("thread/resume", resume_params(thread_id)).await.map_err(not_a_handoff)
+async fn resume_or_queue(codex: &dyn CodexApi, thread_id: &str, message_id: &str, frame: &str) -> Result<Value, Outcome> {
+    match codex.call("thread/resume", resume_params(thread_id)).await {
+        Ok(resumed) => Ok(resumed),
+        Err(CallError::Rejected(error)) if error.code == Some(-32600) && error.message == format!("thread {thread_id} already has an active writer") => {
+            Err(queue(codex, thread_id, message_id, frame).await)
+        }
+        Err(error) => Err(not_a_handoff(error)),
+    }
 }
 
 async fn act(codex: &dyn CodexApi, thread_id: &str, resumed: &Value, message_id: &str, frame: &str) -> Step {
