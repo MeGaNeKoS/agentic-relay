@@ -54,6 +54,13 @@ enum Command {
     },
     /// Runs the Stop lifecycle hook for agy.
     AgyStop,
+    #[command(about = "Send and wait for the first verified reply")]
+    Ask {
+        #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u16).range(1..), help = "Seconds to wait after delivery")]
+        wait: u16,
+        #[command(subcommand)]
+        target: client::SendTarget,
+    },
     #[command(about = "Reply to a message using its locally recorded route")]
     Reply {
         message_id: String,
@@ -88,6 +95,7 @@ async fn main() -> Result<ExitCode> {
         Command::Install => install::install().map(|()| ExitCode::SUCCESS),
         Command::Uninstall => install::uninstall().map(|()| ExitCode::SUCCESS),
         Command::Reply { message_id, text } => client::run_reply(message_id, text).await,
+        Command::Ask { target, wait } => client::run_ask(target, wait).await,
         Command::Send { target } => client::run_send(target).await,
     }
 }

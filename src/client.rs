@@ -133,6 +133,43 @@ async fn exchange(request: &Request) -> Result<Option<Response>> {
     Ok(serde_json::from_str(&line).ok())
 }
 
+pub async fn run_ask(send: SendTarget, wait: u16) -> Result<ExitCode> {
+    let config_dir = crate::transport::claude::config_dir_from_env()?;
+    let (target, text) = resolve_target(send, &config_dir)?;
+    let caller_candidates = candidates_from_env(&config_dir)?;
+    let request = Request::Ask { caller_candidates, target, text, wait };
+    let conn = local_endpoint::connect().await?;
+    let line = serde_json::to_string(&request)?;
+    if local_endpoint::write_json_line(&conn, &line).await.is_err() {
+        eprintln!("may not have landed: connection lost during send");
+        return Ok(ExitCode::from(2));
+    }
+    let Ok(Some(line)) = local_endpoint::read_json_line(&conn, RESPONSE_TIMEOUT).await else {
+        eprintln!("may not have landed: missing delivery receipt");
+        return Ok(ExitCode::from(2));
+    };
+    let response: Response = serde_json::from_str(&line)?;
+    let (receipt, code) = render(&response);
+    if !matches!(response, Response::Delivered { .. }) {
+        eprintln!("{receipt}");
+        return Ok(code);
+    }
+    println!("{receipt}");
+    local_endpoint::write_json_line(&conn, crate::protocol::READY).await?;
+    let deadline = Duration::from_secs(wait.into()) + local_endpoint::REQUEST_READ_TIMEOUT;
+    let answer = local_endpoint::read_json_line(&conn, deadline).await?.context("reply connection closed after delivery")?;
+    match serde_json::from_str::<Option<String>>(&answer)? {
+        Some(frame) => {
+            println!("{frame}");
+            Ok(ExitCode::SUCCESS)
+        }
+        None => {
+            eprintln!("no reply within {wait}s, late replies follow the normal route");
+            Ok(ExitCode::from(3))
+        }
+    }
+}
+
 pub async fn run_send(send: SendTarget) -> Result<ExitCode> {
     let config_dir = crate::transport::claude::config_dir_from_env()?;
     let (target, text) = resolve_target(send, &config_dir)?;

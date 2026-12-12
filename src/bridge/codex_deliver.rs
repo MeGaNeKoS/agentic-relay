@@ -75,10 +75,10 @@ async fn act(codex: &dyn CodexApi, thread_id: &str, resumed: &Value, message_id:
     }
 }
 
-fn delivered_or(result: Result<Value, CallError>, turn_pointer: &str) -> Delivery {
+fn delivered_or(result: Result<Value, CallError>, turn_pointer: &str, mode: &str) -> Delivery {
     match handoff(result) {
         Ok(answer) => Delivery {
-            outcome: Outcome::delivered(),
+            outcome: Outcome::codex(mode),
             turn_id: answer.pointer(turn_pointer).and_then(Value::as_str).map(str::to_string),
         },
         Err(outcome) => Delivery::without_turn(outcome),
@@ -87,7 +87,7 @@ fn delivered_or(result: Result<Value, CallError>, turn_pointer: &str) -> Deliver
 
 async fn start_turn(codex: &dyn CodexApi, thread_id: &str, message_id: &str, frame: &str) -> Delivery {
     let params = json!({"threadId": thread_id, "clientUserMessageId": message_id, "input": user_input(frame)});
-    delivered_or(codex.call("turn/start", params).await, "/turn/id")
+    delivered_or(codex.call("turn/start", params).await, "/turn/id", "started")
 }
 
 async fn steer(codex: &dyn CodexApi, thread_id: &str, turn_id: &str, message_id: &str, frame: &str) -> Step {
@@ -98,11 +98,14 @@ async fn steer(codex: &dyn CodexApi, thread_id: &str, turn_id: &str, message_id:
             Some(SteerRefusal::TurnMoved) => Step::SteerRefused { turn_id: Some(turn_id.to_string()) },
             None => Step::Done(Delivery::without_turn(Outcome::failed(e.to_string()))),
         },
-        other => Step::Done(delivered_or(other, "/turnId")),
+        other => Step::Done(delivered_or(other, "/turnId", "steered")),
     }
 }
 
 async fn queue(codex: &dyn CodexApi, thread_id: &str, message_id: &str, frame: &str) -> Delivery {
     let params = json!({"threadId": thread_id, "clientUserMessageId": message_id, "input": user_input(frame)});
-    delivered_or(codex.call("thread/queue/add", params).await, "/turn/id")
+    match handoff(codex.call("thread/queue/add", params).await) {
+        Ok(_) => Delivery::without_turn(Outcome::codex("queued")),
+        Err(outcome) => Delivery::without_turn(outcome),
+    }
 }

@@ -143,6 +143,9 @@ impl Bridge {
         if let Err(e) = self.routes.record(id, sender, recipient) {
             return Outcome::failed(format!("{e:#}"));
         }
+        if let Some(original) = reply_to && let Some(outcome) = self.replies.deliver(original, frame).await {
+            return outcome;
+        }
         let outcome = match &recipient.identity {
             Identity::Claude { session_id, config_dir } => match recipient.claude_process() {
                 Ok(process) => claude::deliver_exact(config_dir, session_id, process, frame).await.unwrap_or_else(|e| Outcome::failed(format!("{e:#}"))),

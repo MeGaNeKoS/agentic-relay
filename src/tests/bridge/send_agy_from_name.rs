@@ -41,7 +41,7 @@ async fn an_agy_sender_with_title_puts_from_name_in_the_delivered_frame() {
 
     let outcome = bridge.send(1, MESSAGE_ID, &caller, &Target::CodexId { thread_id: "t1".into() }, "hello from agy").await;
 
-    assert_eq!(outcome, Outcome::delivered());
+    assert_eq!(outcome, Outcome::codex("started"));
     let text = codex.params_of("turn/start")[0]["input"][0]["text"].as_str().unwrap().to_string();
     assert!(text.starts_with(&format!("<cross-session-message id=\"{MESSAGE_ID}\" from=\"agy agy-conv-1\" from-name=\"my agy task\">")), "{text}");
 }

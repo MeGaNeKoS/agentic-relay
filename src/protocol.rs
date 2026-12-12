@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::outcome::Outcome;
 
+pub const READY: &str = "true";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Candidate {
@@ -22,6 +24,7 @@ pub enum Target {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase")]
 pub enum Request {
+    Ask { caller_candidates: Vec<Candidate>, target: Target, text: String, wait: u16 },
     Send { message_id: String, caller_candidates: Vec<Candidate>, target: Target, text: String },
     Reply { message_id: String, caller_candidates: Vec<Candidate>, text: String, in_reply_to: String, #[serde(default)] background: bool },
 }

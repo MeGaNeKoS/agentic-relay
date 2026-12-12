@@ -51,6 +51,10 @@ The bridge connects to the local app server daemon on demand. It runs `codex app
 | Active and unable to accept steering | Queues the message behind the turn. |
 | Another instance owns the thread | Queues the message for that instance, including Desktop. |
 
+Codex receipts report `started`, `steered` or `queued` for successful handoffs. Desktop’s Steer preference applies to its own input. When the daemon cannot access the active turn, Relay cannot steer it.
+
+For `ask`, the bridge registers a temporary return path before sending. It checks the reply against the recorded recipient before passing the first answer to the waiting command. A timeout or bridge restart removes the temporary path. The stored route still works for late replies.
+
 If the active turn changes during steering, Relay checks the thread again. It queues behind the same running turn or tries the new state once. A further change can return `target busy, retry`.
 
 For a new named thread, Relay starts the turn before assigning the name. This makes the thread discoverable. A temporary in memory map covers the delay before the daemon lists it. A naming failure leaves the thread accessible by ID.

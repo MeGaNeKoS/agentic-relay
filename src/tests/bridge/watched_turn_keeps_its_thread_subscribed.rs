@@ -14,6 +14,6 @@ async fn a_delivered_turn_keeps_its_thread_subscribed_until_it_completes() {
 
     let outcome = bridge.send(1, MESSAGE_ID, &claude_caller(), &Target::CodexId { thread_id: "t1".into() }, "hi").await;
 
-    assert_eq!(outcome, Outcome::delivered());
+    assert_eq!(outcome, Outcome::codex("started"));
     assert_eq!(codex.methods(), ["thread/resume", "turn/start"]);
 }

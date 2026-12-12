@@ -18,6 +18,6 @@ async fn a_queued_delivery_has_no_turn_to_watch_so_the_thread_unsubscribes_at_on
 
     let outcome = bridge.send(1, MESSAGE_ID, &claude_caller(), &Target::CodexId { thread_id: "t1".into() }, "hi").await;
 
-    assert_eq!(outcome, Outcome::delivered());
+    assert_eq!(outcome, Outcome::codex("queued"));
     assert_eq!(codex.methods().last().map(String::as_str), Some("thread/unsubscribe"));
 }

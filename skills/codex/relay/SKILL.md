@@ -20,6 +20,8 @@ relay hands a text message to a Claude Code session, an agy session, or a Codex 
 - `<name> <cwd>` is the Codex thread with that exact name in that directory, created if none exists. `<cwd>` must be an absolute path.
 - Quote the message as one argument.
 
+When you need a reply during this turn, use `@RELAY@ ask --wait 30` in place of `@RELAY@ send` with the same arguments. Ask the recipient to reply using the message ID. The first verified reply prints here. Exit 3 means delivery succeeded and the wait expired. Late replies arrive normally. Do not resend on timeout.
+
 ## Create an agy session
 
 ```

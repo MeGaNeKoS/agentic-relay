@@ -86,7 +86,7 @@ async fn deliver_then_name(
     let outcome = match codex.call("thread/name/set", json!({"threadId": thread_id, "name": name})).await {
         Ok(_) => {
             names.insert(name, cwd, thread_id);
-            Outcome::delivered()
+            Outcome::codex("started")
         }
         Err(e) => Outcome::Delivered { note: Some(format!("thread {thread_id} is unnamed: thread/name/set failed: {e}")) },
     };

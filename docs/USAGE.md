@@ -9,7 +9,7 @@
 | Where | Commands |
 | --- | --- |
 | Ordinary PowerShell window | `install`, `uninstall`, `bridge`, `agy`, `--help` |
-| Shell run by Claude Code, Codex or agy | `send`, `reply`, `agy-create` |
+| Shell run by Claude Code, Codex or agy | `send`, `ask`, `reply`, `agy-create` |
 | agy Stop hook | `agy-stop` runs automatically |
 
 Examples use `relay` when the binary is on `PATH`. Otherwise use `.\relay.exe` from its folder or an absolute path such as `& "C:\Tools\Relay\relay.exe" --help`. Replace capitalized placeholders with real values. Quote the entire message as one argument.
@@ -64,6 +64,16 @@ relay send agy "Release review" "Summarize the findings."
 If Codex accepted the first message but couldn't name the new thread, Relay prints its ID in a note. Use that ID next time. Repeating the name and folder could create another thread.
 
 For help, run `relay send -h` or `relay send codex -h`. Empty messages, extra arguments and sending to yourself are refused.
+
+## Wait for a reply in the current turn
+
+Use `ask` with any `send` target when the next step depends on an answer.
+
+```powershell
+relay ask --wait 30 codex THREAD_ID "Reply with the build status using relay reply and this message ID."
+```
+
+Relay prints the receipt first. The wait starts after delivery and defaults to 30 seconds. The first verified reply or turn failure prints in the same command and skips the chat queue. A fresh send does not count as a reply. Later replies take the normal route. If the command times out, keep the message ID and avoid sending the request again.
 
 ## Reply
 
@@ -136,6 +146,7 @@ The Stop hook automatically returns the final response to a new request. Message
 | --- | --- | --- |
 | `delivered ID` | 0 | Keep the ID. Wait for a separate reply if you need confirmation of work. |
 | `failed: …`, `Error: …` or usage text | 1 | Fix the reported issue before trying again. |
+| `no reply within …` | 3 | The wait expired after delivery. Watch for a late reply. |
 | `may not have landed …` | 2 | Check the recipient for that message ID first. Resending can duplicate work. |
 
 Successful sends print to stdout. Errors go to stderr. Relay does not retry an uncertain delivery.

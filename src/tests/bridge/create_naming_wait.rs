@@ -34,6 +34,6 @@ async fn naming_waits_for_turn_started_and_the_registration_precedes_the_turn() 
 
     codex.announce_turn_started("new-1");
 
-    assert_eq!(task.await.unwrap(), Outcome::delivered());
+    assert_eq!(task.await.unwrap(), Outcome::codex("started"));
     assert_eq!(codex.methods(), ["thread/start", "expect_turn_started", "turn/start", "thread/name/set"]);
 }

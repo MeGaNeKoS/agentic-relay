@@ -3,6 +3,7 @@ mod codex_deliver;
 mod codex_resolve;
 mod codex_watch;
 mod local_clock;
+mod replies;
 mod send;
 mod serve;
 
@@ -31,11 +32,12 @@ pub struct Bridge {
     names: NameMap,
     holds: codex_watch::Holds,
     routes: crate::routes::Routes,
+    replies: replies::Replies,
 }
 
 impl Bridge {
     pub fn new(codex: Arc<dyn CodexApi>, env: Arc<dyn CallerEnvironment>, agy_dir: PathBuf, routes: crate::routes::Routes) -> Self {
-        Self { codex, env, agy_dir, routes, locks: KeyedLocks::default(), names: NameMap::default(), holds: codex_watch::Holds::default() }
+        Self { codex, env, agy_dir, routes, replies: replies::Replies::default(), locks: KeyedLocks::default(), names: NameMap::default(), holds: codex_watch::Holds::default() }
     }
 
     pub async fn run() -> Result<()> {

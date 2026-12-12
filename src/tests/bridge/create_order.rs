@@ -24,7 +24,7 @@ async fn a_missing_thread_is_started_delivered_into_then_named_in_that_order() {
 
     let outcome = create_and_deliver(&codex, &names, NAMING_WAIT, "worker", CWD, (MESSAGE_ID, FRAME), |_| Ok(())).await.outcome;
 
-    assert_eq!(outcome, Outcome::delivered());
+    assert_eq!(outcome, Outcome::codex("started"));
     assert_eq!(codex.methods(), ["thread/start", "expect_turn_started", "turn/start", "thread/name/set"]);
 }
 

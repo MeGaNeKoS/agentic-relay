@@ -11,7 +11,7 @@ async fn idle_thread_gets_a_turn_with_no_overrides() {
     let codex = FakeCodex::default();
     codex.on("thread/resume", Ok(idle())).on("turn/start", Ok(json!({"turn": {"id": "u1"}})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::codex("started"));
 
     assert_eq!(codex.methods(), ["thread/resume", "turn/start"]);
     let start = &codex.params_of("turn/start")[0];
@@ -28,7 +28,7 @@ async fn active_thread_is_steered_into_the_running_turn() {
     let codex = FakeCodex::default();
     codex.on("thread/resume", Ok(active("turn-9"))).on("turn/steer", Ok(json!({"turnId": "turn-9"})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::codex("steered"));
 
     assert_eq!(codex.methods(), ["thread/resume", "turn/steer"]);
     let steer = &codex.params_of("turn/steer")[0];
@@ -44,7 +44,7 @@ async fn a_turn_that_cannot_be_steered_is_queued() {
         .on("turn/steer", Err(not_steerable()))
         .on("thread/queue/add", Ok(json!({"queuedSubmission": {"id": "q1"}})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::codex("queued"));
 
     assert_eq!(codex.methods(), ["thread/resume", "turn/steer", "thread/queue/add"]);
     assert_eq!(codex.params_of("thread/queue/add")[0]["clientUserMessageId"], MESSAGE_ID);
@@ -59,7 +59,7 @@ async fn a_finished_turn_is_retried_once_from_a_fresh_resume() {
         .on("thread/resume", Ok(idle()))
         .on("turn/start", Ok(json!({"turn": {"id": "u1"}})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::codex("started"));
 
     assert_eq!(codex.methods(), ["thread/resume", "turn/steer", "thread/resume", "turn/start"]);
     assert!(codex.params_of("thread/queue/add").is_empty());
@@ -74,7 +74,7 @@ async fn a_steer_error_on_a_turn_that_is_still_running_queues_the_message() {
         .on("thread/resume", Ok(active("turn-9")))
         .on("thread/queue/add", Ok(json!({"queuedSubmission": {"id": "q1"}})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::codex("queued"));
 
     assert_eq!(codex.methods(), ["thread/resume", "turn/steer", "thread/resume", "thread/queue/add"]);
     assert_eq!(codex.params_of("thread/queue/add")[0]["clientUserMessageId"], MESSAGE_ID);
@@ -101,7 +101,7 @@ async fn a_replaced_turn_is_retried_once_from_a_fresh_resume() {
         .on("thread/resume", Ok(active("turn-10")))
         .on("turn/steer", Ok(json!({"turnId": "turn-10"})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::codex("steered"));
 
     let steers = codex.params_of("turn/steer");
     assert_eq!(steers.len(), 2);

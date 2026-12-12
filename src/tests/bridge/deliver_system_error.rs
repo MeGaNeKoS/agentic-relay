@@ -14,7 +14,7 @@ async fn system_error_thread_still_receives_the_message_as_a_turn() {
         .on("turn/start", Ok(json!({"turn": {"id": "u1"}})))
         .on("thread/unsubscribe", Ok(json!({})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::codex("started"));
 
     assert_eq!(codex.methods(), ["thread/resume", "turn/start"]);
     let start = &codex.params_of("turn/start")[0];

@@ -40,7 +40,7 @@ async fn a_send_request_over_the_endpoint_is_answered_with_its_message_id() {
 
     let response = exchange(bridge_for_claude_caller(&codex), &send_request("hi")).await;
 
-    assert_eq!(response, Some(Response::Delivered { message_id: MESSAGE_ID.into(), note: None }));
+    assert_eq!(response, Some(Response::Delivered { message_id: MESSAGE_ID.into(), note: Some("started".into()) }));
 }
 
 #[tokio::test]
