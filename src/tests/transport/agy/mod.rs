@@ -191,7 +191,7 @@ pub(super) async fn open_state_stream(socket: &mut TcpStream) {
         .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/connect+json\r\nConnection: close\r\n\r\n")
         .await
         .unwrap();
-    let snapshot = serde_json::json!({"update": {"conversationId": CONVERSATION_ID}});
+    let snapshot = serde_json::json!({"update": {"conversationId": CONVERSATION_ID, "fullyIdle": true}});
     socket.write_all(&envelope_body(&snapshot)).await.unwrap();
 }
 

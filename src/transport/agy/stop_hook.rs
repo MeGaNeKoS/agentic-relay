@@ -80,6 +80,12 @@ pub(super) fn frames_in(turn: &[&TranscriptRecord]) -> Result<Vec<String>> {
 }
 
 pub(super) fn reply_body(turn: &[&TranscriptRecord], input: &StopHookInput) -> String {
+    let mut inputs = turn.iter().filter(|record| record.record_type == "USER_INPUT");
+    if let Some(first) = inputs.next()
+        && (inputs.next().is_some() || frame::split(&first.content).is_ok_and(|frames| frames.len() > 1))
+    {
+        return "turn ended: multiple inputs shared this turn, automatic answer withheld".to_string();
+    }
     if matches!(input.termination_reason.as_str(), MODEL_STOP | NO_TOOL_CALL) {
         return turn
             .iter()

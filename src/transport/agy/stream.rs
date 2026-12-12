@@ -1,12 +1,13 @@
 use anyhow::{Context, Result, bail};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use uuid::Uuid;
 
 use super::rpc;
 
 pub const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(10);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 const END_STREAM_FLAG: u8 = 0x02;
 const ENVELOPE_HEADER_LEN: usize = 5;
 const USER_INPUT_STEP: &str = "CORTEX_STEP_TYPE_USER_INPUT";
@@ -73,9 +74,12 @@ impl Subscription {
             "conversationId": conversation_id,
             "subscriberId": Uuid::new_v4().to_string(),
         });
-        tokio::time::timeout(SNAPSHOT_TIMEOUT, Self::handshake(client, port, secret, &body))
+        let (mut subscription, snapshot) = tokio::time::timeout(SNAPSHOT_TIMEOUT, Self::handshake(client, port, secret, &body))
             .await
-            .context("agy did not send the state snapshot in time")?
+            .context("agy did not send the state snapshot in time")??;
+        tokio::time::timeout(IDLE_TIMEOUT, subscription.wait_until_idle(snapshot))
+            .await.context("agy stayed busy for 120 seconds, nothing sent")??;
+        Ok(subscription)
     }
 
     async fn handshake(
@@ -83,8 +87,8 @@ impl Subscription {
         port: u16,
         secret: &str,
         body: &Value,
-    ) -> Result<Self> {
-        let mut response = client
+    ) -> Result<(Self, Value)> {
+        let response = client
             .post(rpc::method_url(port, "StreamAgentStateUpdates"))
             .header("Content-Type", "application/connect+json")
             .header("Connect-Protocol-Version", "1")
@@ -101,45 +105,38 @@ impl Subscription {
             let text = response.text().await.unwrap_or_default();
             bail!("StreamAgentStateUpdates returned HTTP {status}: {text}");
         }
-        let mut buffer = Vec::new();
+        let mut subscription = Self { response, buffer: Vec::new() };
+        let snapshot = subscription.next_update().await?;
+        Ok((subscription, snapshot))
+    }
+
+    async fn next_update(&mut self) -> Result<Value> {
         loop {
-            if take_envelope(&mut buffer).is_some() {
-                return Ok(Self { response, buffer });
+            if let Some((flags, payload)) = take_envelope(&mut self.buffer) {
+                if flags & END_STREAM_FLAG != 0 {
+                    bail!("agy ended the state stream");
+                }
+                return serde_json::from_slice(&payload).context("parsing an agy state stream envelope");
             }
-            match response.chunk().await.context("reading the agy state stream")? {
-                Some(bytes) => buffer.extend_from_slice(&bytes),
-                None => bail!("agy closed the state stream before sending a snapshot"),
+            match self.response.chunk().await.context("reading the agy state stream")? {
+                Some(bytes) => self.buffer.extend_from_slice(&bytes),
+                None => bail!("agy closed the state stream"),
             }
         }
     }
 
-    /// Returns `Ok(true)` when a user input step carrying `message_id` arrives,
-    /// `Ok(false)` when `timeout` passes first.
-    pub async fn wait_for_message(&mut self, message_id: &str, timeout: Duration) -> Result<bool> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            while let Some((flags, payload)) = take_envelope(&mut self.buffer) {
-                if flags & END_STREAM_FLAG != 0 {
-                    bail!("agy ended the state stream before the message was confirmed");
-                }
-                let update: Value = serde_json::from_slice(&payload)
-                    .context("parsing an agy state stream envelope")?;
-                if mentions_message(&update, message_id) {
-                    return Ok(true);
-                }
-            }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Ok(false);
-            }
-            match tokio::time::timeout(remaining, self.response.chunk()).await {
-                Err(_) => return Ok(false),
-                Ok(Ok(Some(bytes))) => self.buffer.extend_from_slice(&bytes),
-                Ok(Ok(None)) => {
-                    bail!("agy closed the state stream before the message was confirmed")
-                }
-                Ok(Err(e)) => return Err(e).context("reading the agy state stream"),
-            }
+    async fn wait_until_idle(&mut self, mut update: Value) -> Result<()> {
+        while update.pointer("/update/fullyIdle").and_then(Value::as_bool) != Some(true) {
+            update = self.next_update().await?;
         }
+        Ok(())
+    }
+
+    pub async fn wait_for_message(&mut self, message_id: &str, timeout: Duration) -> Result<bool> {
+        let confirmation = async {
+            while !mentions_message(&self.next_update().await?, message_id) {}
+            Ok(true)
+        };
+        tokio::time::timeout(timeout, confirmation).await.unwrap_or(Ok(false))
     }
 }
