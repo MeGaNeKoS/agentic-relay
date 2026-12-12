@@ -1,63 +1,71 @@
+mod agy_address;
+mod agy_candidate_collected;
+mod agy_help_prints_its_form;
+mod bare_send_refused;
+mod claude_extra_argument_refused;
+mod claude_form;
+mod claude_help_prints_its_form;
+mod codex_help_prints_both_forms;
+mod codex_id_form;
+mod codex_name_form;
+mod config_dir_carried;
+mod config_dir_distinct;
+mod dash_in_id_position_refused;
+mod dash_message_accepted;
+mod help_after_positionals_prints_help;
+mod missing_message_refused;
 mod response_timeout;
+mod send_claude_config_dir;
+mod send_codex_config_dir_ignored;
+mod send_help_lists_forms;
+mod unknown_target_refused;
 mod unquoted_message_not_triggered;
 mod unquoted_message_refused;
 
 use super::*;
+use crate::{Cli, Command};
+use clap::Parser;
 
-fn args(parts: &[&str]) -> Vec<String> {
-    parts.iter().map(|s| s.to_string()).collect()
+pub(super) const CONFIG_DIR: &str = "C:/cfg";
+
+pub(super) fn parse(parts: &[&str]) -> Result<Cli, clap::Error> {
+    Cli::try_parse_from(std::iter::once("relay").chain(parts.iter().copied()))
 }
 
-#[test]
-fn claude_address_takes_a_session_id_and_a_message() {
-    let (target, text) = parse_send_args(&args(&["claude", "sid", "hello"])).unwrap();
-    assert_eq!(target, Target::Claude { session_id: "sid".into() });
-    assert_eq!(text, "hello");
+pub(super) fn resolve_in(parts: &[&str], config_dir: &str) -> Result<(Target, String)> {
+    match parse(parts)?.command {
+        Command::Send { target } => resolve_target(target, config_dir),
+        _ => unreachable!("the test passes a send command"),
+    }
 }
 
-#[test]
-fn codex_id_address_has_two_parts() {
-    let (target, _) = parse_send_args(&args(&["codex", "tid", "hello"])).unwrap();
-    assert_eq!(target, Target::CodexId { thread_id: "tid".into() });
-}
-
-#[test]
-fn codex_name_address_has_a_name_and_a_cwd() {
-    let (target, text) = parse_send_args(&args(&["codex", "worker", "F:/repo", "hello"])).unwrap();
-    assert_eq!(target, Target::CodexName { name: "worker".into(), cwd: "F:/repo".into() });
-    assert_eq!(text, "hello");
-}
-
-#[test]
-fn unknown_kinds_and_wrong_arities_are_rejected() {
-    assert!(parse_send_args(&args(&["gemini", "x", "hello"])).is_err());
-    assert!(parse_send_args(&args(&["claude", "a", "b", "c"])).is_err());
-    assert!(parse_send_args(&args(&["codex", "hello"])).is_err());
+pub(super) fn resolve(parts: &[&str]) -> Result<(Target, String)> {
+    resolve_in(parts, CONFIG_DIR)
 }
 
 #[test]
 fn every_named_candidate_is_collected() {
-    let candidates = collect_candidates(Some("12".into()), Some("sid".into()), Some("tid".into())).unwrap();
+    let candidates = collect_candidates(Some("12".into()), Some("sid".into()), CONFIG_DIR, Some("tid".into()), None).unwrap();
     assert_eq!(
         candidates,
-        vec![Candidate::Claude { pid: 12, session_id: "sid".into() }, Candidate::Codex { thread_id: "tid".into() }]
+        vec![Candidate::Claude { pid: 12, session_id: "sid".into(), config_dir: CONFIG_DIR.into() }, Candidate::Codex { thread_id: "tid".into() }]
     );
 }
 
 #[test]
 fn no_environment_identity_is_an_error() {
-    assert!(collect_candidates(None, None, None).is_err());
+    assert!(collect_candidates(None, None, CONFIG_DIR, None, None).is_err());
 }
 
 #[test]
 fn a_half_set_claude_environment_is_an_error() {
-    assert!(collect_candidates(Some("12".into()), None, None).is_err());
-    assert!(collect_candidates(None, Some("sid".into()), Some("tid".into())).is_err());
+    assert!(collect_candidates(Some("12".into()), None, CONFIG_DIR, None, None).is_err());
+    assert!(collect_candidates(None, Some("sid".into()), CONFIG_DIR, Some("tid".into()), None).is_err());
 }
 
 #[test]
 fn a_non_numeric_claude_pid_is_an_error() {
-    assert!(collect_candidates(Some("abc".into()), Some("sid".into()), None).is_err());
+    assert!(collect_candidates(Some("abc".into()), Some("sid".into()), CONFIG_DIR, None, None).is_err());
 }
 
 #[test]

@@ -5,7 +5,7 @@ pub mod errors;
 pub mod jsonrpc;
 mod sync_socket;
 
-pub use api::{CodexApi, TurnStartedWaiter};
+pub use api::{CodexApi, TurnCompletedWaiter, TurnStartedWaiter};
 pub use client::CodexClient;
 pub use jsonrpc::CallError;
 

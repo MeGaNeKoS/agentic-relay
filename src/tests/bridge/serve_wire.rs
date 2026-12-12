@@ -10,12 +10,11 @@ use super::*;
 use crate::local_endpoint::{bind_name, endpoint_name_for, read_json_line, write_json_line};
 use crate::protocol::{Request, Response, Target};
 
-async fn exchange(bridge: Bridge, request_line: &str) -> Option<Response> {
+async fn exchange(bridge: Arc<Bridge>, request_line: &str) -> Option<Response> {
     let printname = format!("relay-test-{}.sock", uuid::Uuid::new_v4());
     let listener = bind_name(endpoint_name_for(&printname).unwrap()).unwrap();
     let client = Stream::connect(endpoint_name_for(&printname).unwrap()).await.unwrap();
     let server_side = listener.accept().await.unwrap();
-    let bridge = Arc::new(bridge);
     let handled = tokio::spawn(async move { handle_client(server_side, bridge).await });
 
     write_json_line(&client, request_line).await.unwrap();

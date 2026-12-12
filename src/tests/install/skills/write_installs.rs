@@ -15,14 +15,19 @@ fn the_skill_text_is_written_under_skills_relay_in_an_existing_config_folder() {
 fn each_agent_gets_its_own_text() {
     let claude = tempfile::tempdir().unwrap();
     let codex = tempfile::tempdir().unwrap();
+    let agy = tempfile::tempdir().unwrap();
 
     write_skill(&CLAUDE, claude.path(), Path::new(EXE)).unwrap();
     write_skill(&CODEX, codex.path(), Path::new(EXE)).unwrap();
+    write_skill(&AGY, agy.path(), Path::new(EXE)).unwrap();
 
     let read = |dir: &Path| std::fs::read_to_string(skill_dir(dir).join(SKILL_FILE)).unwrap();
     assert_eq!(read(claude.path()), render(&CLAUDE, Path::new(EXE)));
     assert_eq!(read(codex.path()), render(&CODEX, Path::new(EXE)));
+    assert_eq!(read(agy.path()), render(&AGY, Path::new(EXE)));
     assert_ne!(CLAUDE.skill, CODEX.skill);
+    assert_ne!(AGY.skill, CODEX.skill);
+    assert_ne!(AGY.skill, CLAUDE.skill);
 }
 
 #[test]

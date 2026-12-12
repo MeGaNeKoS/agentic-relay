@@ -8,7 +8,7 @@ use anyhow::{Result, anyhow};
 use serde_json::Value;
 use tokio::sync::{Mutex, oneshot};
 
-use super::{TurnStartedWaiter, WsConn, WsReadHalf, WsWriteHalf};
+use super::{TurnCompletedWaiter, TurnStartedWaiter, WsConn, WsReadHalf, WsWriteHalf};
 
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
@@ -68,6 +68,11 @@ struct Pending {
     calls: HashMap<i64, Waiter>,
 }
 
+enum TurnSlot {
+    Waiting(oneshot::Sender<Value>),
+    Ended(Value),
+}
+
 pub struct RpcClient {
     call_timeout: Duration,
     writer: Mutex<WsWriteHalf>,
@@ -75,6 +80,7 @@ pub struct RpcClient {
     pending: Mutex<Pending>,
     closed: AtomicBool,
     turn_started: StdMutex<HashMap<String, oneshot::Sender<()>>>,
+    turns: StdMutex<HashMap<String, TurnSlot>>,
 }
 
 impl RpcClient {
@@ -86,8 +92,38 @@ impl RpcClient {
             pending: Mutex::new(Pending { closed: false, calls: HashMap::new() }),
             closed: AtomicBool::new(false),
             turn_started: StdMutex::new(HashMap::new()),
+            turns: StdMutex::new(HashMap::new()),
         });
         (client, conn.read)
+    }
+
+    /// A completion that arrived before anyone asked for it is kept until it is asked for.
+    pub fn expect_turn_completed(&self, turn_id: &str) -> TurnCompletedWaiter {
+        let (tx, rx) = oneshot::channel();
+        let mut turns = self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match turns.remove(turn_id) {
+            Some(TurnSlot::Ended(turn)) => {
+                let _ = tx.send(turn);
+            }
+            _ => {
+                turns.insert(turn_id.to_string(), TurnSlot::Waiting(tx));
+            }
+        }
+        TurnCompletedWaiter(rx)
+    }
+
+    fn announce_turn_completed(&self, params: Option<&Value>) {
+        let Some(turn) = params.and_then(|p| p.get("turn")) else { return };
+        let Some(turn_id) = turn.get("id").and_then(Value::as_str) else { return };
+        let mut turns = self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match turns.remove(turn_id) {
+            Some(TurnSlot::Waiting(tx)) => {
+                let _ = tx.send(turn.clone());
+            }
+            _ => {
+                turns.insert(turn_id.to_string(), TurnSlot::Ended(turn.clone()));
+            }
+        }
     }
 
     pub fn expect_turn_started(&self, thread_id: &str) -> TurnStartedWaiter {
@@ -151,6 +187,7 @@ impl RpcClient {
         for (_, tx) in pending.calls.drain() {
             let _ = tx.send(Err(CallError::Lost(reason.to_string())));
         }
+        self.turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 
     /// Reads frames until the connection ends. A frame carrying a `method`
@@ -166,6 +203,8 @@ impl RpcClient {
                     tracing::debug!("codex ask {method} left unanswered");
                 } else if method == "turn/started" {
                     self.announce_turn_started(msg.params.as_ref());
+                } else if method == "turn/completed" {
+                    self.announce_turn_completed(msg.params.as_ref());
                 }
                 continue;
             }

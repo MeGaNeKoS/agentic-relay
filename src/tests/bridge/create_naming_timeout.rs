@@ -17,7 +17,7 @@ async fn no_turn_started_in_time_is_delivered_with_the_unnamed_note_and_no_namin
         .on("thread/unsubscribe", Ok(json!({})));
     let names = NameMap::default();
 
-    let outcome = create_and_deliver(&codex, &names, NAMING_WAIT, "worker", "F:\repo", MESSAGE_ID, FRAME).await;
+    let outcome = create_and_deliver(&codex, &names, NAMING_WAIT, "worker", "F:\repo", MESSAGE_ID, FRAME).await.outcome;
 
     let Outcome::Delivered { note: Some(note) } = outcome else { panic!("expected delivered with a note, got {outcome:?}") };
     assert!(note.contains("new-1") && note.contains("unnamed"), "{note}");

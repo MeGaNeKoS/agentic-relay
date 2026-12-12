@@ -1,8 +1,12 @@
 mod chain;
 #[cfg(windows)]
+mod console;
+#[cfg(windows)]
 mod windows;
 
 pub use chain::{Ancestor, build_chain};
+#[cfg(windows)]
+pub use console::{spawn_in_new_console, wait_until};
 #[cfg(windows)]
 pub use windows::{WatchedProcess, desktop_codex_distance};
 

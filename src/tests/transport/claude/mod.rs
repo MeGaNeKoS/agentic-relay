@@ -1,4 +1,11 @@
+mod config_dir_default;
+mod config_dir_relative_refused;
+mod config_dir_set;
 mod delivery;
+mod discover_dirs;
+mod discover_dirs_refused;
+mod discover_session_found;
+mod discover_session_missing;
 mod session_files;
 mod unreachable;
 

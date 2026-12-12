@@ -9,7 +9,7 @@ const CODEX_RESTART_NOTE: &str = "A running Codex daemon loads skills only when 
 
 pub struct Agent {
     label: &'static str,
-    config_env: &'static str,
+    config_env: Option<&'static str>,
     default_folder: &'static str,
     skill: &'static str,
     written_note: Option<&'static str>,
@@ -17,7 +17,7 @@ pub struct Agent {
 
 const CLAUDE: Agent = Agent {
     label: "Claude Code",
-    config_env: "CLAUDE_CONFIG_DIR",
+    config_env: Some("CLAUDE_CONFIG_DIR"),
     default_folder: ".claude",
     skill: include_str!("../../skills/claude/relay/SKILL.md"),
     written_note: None,
@@ -25,13 +25,21 @@ const CLAUDE: Agent = Agent {
 
 const CODEX: Agent = Agent {
     label: "Codex",
-    config_env: "CODEX_HOME",
+    config_env: Some("CODEX_HOME"),
     default_folder: ".codex",
     skill: include_str!("../../skills/codex/relay/SKILL.md"),
     written_note: Some(CODEX_RESTART_NOTE),
 };
 
-const AGENTS: [Agent; 2] = [CLAUDE, CODEX];
+const AGY: Agent = Agent {
+    label: "agy",
+    config_env: None,
+    default_folder: ".gemini/config",
+    skill: include_str!("../../skills/agy/relay/SKILL.md"),
+    written_note: None,
+};
+
+const AGENTS: [Agent; 3] = [CLAUDE, CODEX, AGY];
 
 #[derive(Debug, PartialEq, Eq)]
 enum Change {
@@ -52,7 +60,7 @@ fn skill_dir(config: &Path) -> PathBuf {
     config.join("skills").join("relay")
 }
 
-fn command_path(exe: &Path) -> String {
+pub(super) fn command_path(exe: &Path) -> String {
     let path = exe.to_string_lossy().replace('\\', "/");
     if path.contains(char::is_whitespace) { format!("\"{path}\"") } else { path }
 }
@@ -105,7 +113,8 @@ fn describe(agent: &Agent, change: &Change) -> String {
 
 fn agent_config(agent: &Agent) -> Result<PathBuf> {
     let home = dirs::home_dir().context("could not resolve the home directory")?;
-    Ok(config_dir(agent, std::env::var_os(agent.config_env), &home))
+    let env_var = agent.config_env.and_then(std::env::var_os);
+    Ok(config_dir(agent, env_var, &home))
 }
 
 pub fn install() -> Result<()> {

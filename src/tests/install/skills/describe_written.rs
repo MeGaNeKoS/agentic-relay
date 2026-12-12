@@ -18,3 +18,10 @@ fn a_written_claude_skill_has_no_note() {
     let text = describe(&CLAUDE, &Change::Written(file.clone()));
     assert_eq!(text, format!("installed the Claude Code skill at {}", file.display()));
 }
+
+#[test]
+fn a_written_agy_skill_has_no_note() {
+    let file = PathBuf::from("/home/u/.gemini/config/skills/relay/SKILL.md");
+    let text = describe(&AGY, &Change::Written(file.clone()));
+    assert_eq!(text, format!("installed the agy skill at {}", file.display()));
+}

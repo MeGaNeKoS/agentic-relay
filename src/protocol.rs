@@ -5,8 +5,9 @@ use crate::outcome::Outcome;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Candidate {
-    Claude { pid: u32, session_id: String },
+    Claude { pid: u32, session_id: String, config_dir: String },
     Codex { thread_id: String },
+    Agy { conversation_id: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,18 +15,23 @@ pub enum Candidate {
 pub enum Target {
     CodexName { name: String, cwd: String },
     CodexId { thread_id: String },
-    Claude { session_id: String },
+    Claude { session_id: String, config_dir: String },
+    Agy { id_or_title: String },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase")]
 pub enum Request {
     Send { message_id: String, caller_candidates: Vec<Candidate>, target: Target, text: String },
+    Reply { message_id: String, caller_candidates: Vec<Candidate>, target: Target, text: String, in_reply_to: String },
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Response {
+    Accepted {
+        message_id: String,
+    },
     Delivered {
         message_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

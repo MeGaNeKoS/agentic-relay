@@ -28,8 +28,24 @@ struct RawSession {
     name: Option<String>,
 }
 
-pub fn sessions_dir() -> Result<PathBuf> {
-    Ok(dirs::home_dir().context("could not resolve the home directory for ~/.claude/sessions")?.join(".claude").join("sessions"))
+/// The config dir of the Claude Code session running this process: `CLAUDE_CONFIG_DIR`, else `~/.claude`.
+pub fn config_dir_from_env() -> Result<String> {
+    config_dir(std::env::var("CLAUDE_CONFIG_DIR").ok(), dirs::home_dir())
+}
+
+pub(super) fn config_dir(configured: Option<String>, home: Option<PathBuf>) -> Result<String> {
+    let dir = match configured.filter(|v| !v.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => home.context("could not resolve the home directory for ~/.claude")?.join(".claude"),
+    };
+    if !dir.is_absolute() {
+        anyhow::bail!("the Claude config dir {} is not an absolute path", dir.display());
+    }
+    dir.into_os_string().into_string().map_err(|dir| anyhow::anyhow!("the Claude config dir {dir:?} is not valid unicode"))
+}
+
+pub fn sessions_dir(config_dir: &str) -> PathBuf {
+    Path::new(config_dir).join("sessions")
 }
 
 fn parse(path: &Path, bytes: &[u8]) -> Result<SessionFile> {

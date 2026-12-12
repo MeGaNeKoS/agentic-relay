@@ -17,7 +17,7 @@ fn failed_before_parsing(reason: String) -> Response {
     Response::from_outcome(String::new(), Outcome::failed(reason))
 }
 
-async fn respond(conn: &Stream, bridge: &Bridge) -> Response {
+async fn respond(conn: &Stream, bridge: &Arc<Bridge>) -> Response {
     let cli_pid = match local_endpoint::peer_pid(conn) {
         Ok(pid) => pid,
         Err(e) => return failed_before_parsing(format!("{e:#}")),
@@ -31,7 +31,16 @@ async fn respond(conn: &Stream, bridge: &Bridge) -> Response {
         Ok(request) => request,
         Err(e) => return failed_before_parsing(format!("malformed request: {e}")),
     };
-    let Request::Send { message_id, caller_candidates, target, text } = request;
-    let outcome = bridge.send(cli_pid, &message_id, &caller_candidates, &target, &text).await;
-    Response::from_outcome(message_id, outcome)
+    match request {
+        Request::Send { message_id, caller_candidates, target, text } => {
+            let outcome = bridge.send(cli_pid, &message_id, &caller_candidates, &target, &text).await;
+            Response::from_outcome(message_id, outcome)
+        }
+        Request::Reply { message_id, caller_candidates, target, text, in_reply_to } => {
+            match bridge.accept_reply(cli_pid, &message_id, &caller_candidates, &target, &text, &in_reply_to).await {
+                Ok(()) => Response::Accepted { message_id },
+                Err(outcome) => Response::from_outcome(message_id, outcome),
+            }
+        }
+    }
 }

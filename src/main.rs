@@ -1,8 +1,10 @@
+mod agy_create;
 mod bridge;
 mod client;
 mod frame;
 mod identity;
 mod install;
+mod launcher;
 mod local_endpoint;
 mod lock;
 mod logging;
@@ -25,6 +27,17 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Runs agy with relay's CSRF token secret.
+    Agy {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Opens a new terminal window running an agy session whose first prompt is the
+    /// brief, sent as a message from the caller, and prints its conversation id.
+    AgyCreate {
+        /// The first brief for the new session.
+        brief: String,
+    },
     /// Runs the always-on relay server. Installed to start at logon by
     /// `install`; can also be run directly.
     Bridge,
@@ -32,20 +45,30 @@ enum Command {
     Install,
     /// Removes what `install` registered.
     Uninstall,
-    /// Sends a text message to a Claude Code session or a Codex thread.
-    ///
-    /// relay send claude <session id> <message>
-    /// relay send codex <thread id> <message>
-    /// relay send codex <name> <cwd> <message>
+    /// Sends a text message to a Claude Code session, Codex thread, or agy session.
+    #[command(override_usage = client::SEND_FORMS)]
     Send {
-        #[arg(required = true, num_args = 3..=4)]
-        args: Vec<String>,
+        #[command(subcommand)]
+        target: client::SendTarget,
     },
+    /// Runs the Stop lifecycle hook for agy.
+    AgyStop,
 }
 
 #[tokio::main]
 async fn main() -> Result<ExitCode> {
-    match Cli::parse().command {
+    let command = match Cli::try_parse() {
+        Ok(cli) => cli.command,
+        Err(e) => {
+            let code = parse_failure_code(&e);
+            e.print()?;
+            return Ok(code);
+        }
+    };
+    match command {
+        Command::Agy { args } => launcher::run_agy(&args),
+        Command::AgyCreate { brief } => agy_create::run(&brief).await,
+        Command::AgyStop => transport::agy::run_stop().await.map(|()| ExitCode::SUCCESS),
         Command::Bridge => {
             detach_console();
             logging::init()?;
@@ -57,8 +80,13 @@ async fn main() -> Result<ExitCode> {
         }
         Command::Install => install::install().map(|()| ExitCode::SUCCESS),
         Command::Uninstall => install::uninstall().map(|()| ExitCode::SUCCESS),
-        Command::Send { args } => client::run_send(&args).await,
+        Command::Send { target } => client::run_send(target).await,
     }
+}
+
+// Exit 2 is reserved for "may not have landed", so every usage error exits 1.
+fn parse_failure_code(error: &clap::Error) -> ExitCode {
+    if error.use_stderr() { ExitCode::from(1) } else { ExitCode::SUCCESS }
 }
 
 /// The binary is a console program so `relay send` is waited on and prints like
@@ -69,3 +97,7 @@ fn detach_console() {
         windows_sys::Win32::System::Console::FreeConsole();
     }
 }
+
+#[cfg(test)]
+#[path = "tests/exit_code/mod.rs"]
+mod tests;

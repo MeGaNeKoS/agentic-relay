@@ -1,7 +1,9 @@
+mod discover;
 mod pipe;
 mod session;
 
-pub use session::{SessionFile, read_session, sessions_dir};
+pub use discover::config_dir_of_pid;
+pub use session::{SessionFile, config_dir_from_env, read_session, sessions_dir};
 
 use std::path::Path;
 
@@ -66,6 +68,17 @@ fn live_sessions(
         }
     }
     Ok(live)
+}
+
+/// Delivers to the live session with this id in `hint` or a listed config dir; `hint` reports the failure when none holds it.
+pub async fn deliver_anywhere(hint: &str, session_id: &str, frame: &str) -> Outcome {
+    let listed = match discover::listed_dirs() {
+        Ok(listed) => listed,
+        Err(e) => return Outcome::failed(format!("{e:#}")),
+    };
+    let dirs = discover::config_dirs(hint, &listed);
+    let dir = discover::dir_holding_session(&dirs, session_id, process::start_time).unwrap_or_else(|| hint.to_string());
+    deliver(&sessions_dir(&dir), session_id, frame).await
 }
 
 pub async fn deliver(sessions_dir: &Path, session_id: &str, frame: &str) -> Outcome {

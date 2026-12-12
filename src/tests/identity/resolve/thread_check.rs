@@ -6,7 +6,7 @@ use crate::transport::codex::jsonrpc::RpcError;
 use crate::transport::codex::CallError;
 
 fn under_daemon() -> FakeEnvironment {
-    FakeEnvironment { chain: vec![ancestor(1, 10), ancestor(60, 600)], sessions: vec![], daemon: Some(ancestor(60, 600)) }
+    FakeEnvironment { chain: vec![ancestor(1, 10), ancestor(60, 600)], sessions: vec![], daemon: Some(ancestor(60, 600)), agy_proc: None, agy_title: None }
 }
 
 #[tokio::test]
@@ -33,7 +33,7 @@ async fn codex_caller_is_refused_when_the_daemon_cannot_be_asked() {
 
 #[tokio::test]
 async fn claude_caller_needs_no_daemon_call() {
-    let env = FakeEnvironment { chain: vec![ancestor(1, 10), ancestor(50, 500)], sessions: vec![session(50, "s1", 500)], daemon: None };
+    let env = FakeEnvironment { chain: vec![ancestor(1, 10), ancestor(50, 500)], sessions: vec![session(50, "s1", 500)], daemon: None, agy_proc: None, agy_title: None };
     let identity = resolve_caller(&[claude(50, "s1")], 1, &env, &NoCalls).await.unwrap().identity;
-    assert_eq!(identity, Identity::Claude { session_id: "s1".into() });
+    assert_eq!(identity, Identity::Claude { session_id: "s1".into(), config_dir: CONFIG_DIR.into() });
 }

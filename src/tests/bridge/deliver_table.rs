@@ -6,18 +6,14 @@ use crate::outcome::Outcome;
 
 const FRAME: &str = "<cross-session-message>hi</cross-session-message>";
 
-fn assert_unsubscribed_last(codex: &FakeCodex) {
-    assert_eq!(codex.methods().last().map(String::as_str), Some("thread/unsubscribe"));
-}
-
 #[tokio::test]
 async fn idle_thread_gets_a_turn_with_no_overrides() {
     let codex = FakeCodex::default();
-    codex.on("thread/resume", Ok(idle())).on("turn/start", Ok(json!({"turn": {"id": "u1"}}))).on("thread/unsubscribe", Ok(json!({})));
+    codex.on("thread/resume", Ok(idle())).on("turn/start", Ok(json!({"turn": {"id": "u1"}})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
 
-    assert_eq!(codex.methods(), ["thread/resume", "turn/start", "thread/unsubscribe"]);
+    assert_eq!(codex.methods(), ["thread/resume", "turn/start"]);
     let start = &codex.params_of("turn/start")[0];
     assert_eq!(start["threadId"], "t1");
     assert_eq!(start["clientUserMessageId"], MESSAGE_ID);
@@ -30,11 +26,11 @@ async fn idle_thread_gets_a_turn_with_no_overrides() {
 #[tokio::test]
 async fn active_thread_is_steered_into_the_running_turn() {
     let codex = FakeCodex::default();
-    codex.on("thread/resume", Ok(active("turn-9"))).on("turn/steer", Ok(json!({"turnId": "turn-9"}))).on("thread/unsubscribe", Ok(json!({})));
+    codex.on("thread/resume", Ok(active("turn-9"))).on("turn/steer", Ok(json!({"turnId": "turn-9"})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
 
-    assert_eq!(codex.methods(), ["thread/resume", "turn/steer", "thread/unsubscribe"]);
+    assert_eq!(codex.methods(), ["thread/resume", "turn/steer"]);
     let steer = &codex.params_of("turn/steer")[0];
     assert_eq!(steer["expectedTurnId"], "turn-9");
     assert_eq!(steer["clientUserMessageId"], MESSAGE_ID);
@@ -46,12 +42,11 @@ async fn a_turn_that_cannot_be_steered_is_queued() {
     codex
         .on("thread/resume", Ok(active("turn-9")))
         .on("turn/steer", Err(not_steerable()))
-        .on("thread/queue/add", Ok(json!({"queuedSubmission": {"id": "q1"}})))
-        .on("thread/unsubscribe", Ok(json!({})));
+        .on("thread/queue/add", Ok(json!({"queuedSubmission": {"id": "q1"}})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
 
-    assert_eq!(codex.methods(), ["thread/resume", "turn/steer", "thread/queue/add", "thread/unsubscribe"]);
+    assert_eq!(codex.methods(), ["thread/resume", "turn/steer", "thread/queue/add"]);
     assert_eq!(codex.params_of("thread/queue/add")[0]["clientUserMessageId"], MESSAGE_ID);
 }
 
@@ -62,14 +57,12 @@ async fn a_finished_turn_is_retried_once_from_a_fresh_resume() {
         .on("thread/resume", Ok(active("turn-9")))
         .on("turn/steer", Err(rejected("no active turn to steer")))
         .on("thread/resume", Ok(idle()))
-        .on("turn/start", Ok(json!({"turn": {"id": "u1"}})))
-        .on("thread/unsubscribe", Ok(json!({})));
+        .on("turn/start", Ok(json!({"turn": {"id": "u1"}})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
 
-    assert_eq!(codex.methods(), ["thread/resume", "turn/steer", "thread/resume", "turn/start", "thread/unsubscribe"]);
+    assert_eq!(codex.methods(), ["thread/resume", "turn/steer", "thread/resume", "turn/start"]);
     assert!(codex.params_of("thread/queue/add").is_empty());
-    assert_unsubscribed_last(&codex);
 }
 
 #[tokio::test]
@@ -79,19 +72,18 @@ async fn a_steer_error_on_a_turn_that_is_still_running_queues_the_message() {
         .on("thread/resume", Ok(active("turn-9")))
         .on("turn/steer", Err(rejected("no active turn to steer")))
         .on("thread/resume", Ok(active("turn-9")))
-        .on("thread/queue/add", Ok(json!({"queuedSubmission": {"id": "q1"}})))
-        .on("thread/unsubscribe", Ok(json!({})));
+        .on("thread/queue/add", Ok(json!({"queuedSubmission": {"id": "q1"}})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
 
-    assert_eq!(codex.methods(), ["thread/resume", "turn/steer", "thread/resume", "thread/queue/add", "thread/unsubscribe"]);
+    assert_eq!(codex.methods(), ["thread/resume", "turn/steer", "thread/resume", "thread/queue/add"]);
     assert_eq!(codex.params_of("thread/queue/add")[0]["clientUserMessageId"], MESSAGE_ID);
 }
 
 #[tokio::test]
 async fn the_resume_asks_for_the_newest_turn_only() {
     let codex = FakeCodex::default();
-    codex.on("thread/resume", Ok(idle())).on("turn/start", Ok(json!({"turn": {"id": "u1"}}))).on("thread/unsubscribe", Ok(json!({})));
+    codex.on("thread/resume", Ok(idle())).on("turn/start", Ok(json!({"turn": {"id": "u1"}})));
 
     deliver(&codex, "t1", MESSAGE_ID, FRAME).await;
 
@@ -107,10 +99,9 @@ async fn a_replaced_turn_is_retried_once_from_a_fresh_resume() {
         .on("thread/resume", Ok(active("turn-9")))
         .on("turn/steer", Err(rejected("expected active turn id turn-9 but found turn-10")))
         .on("thread/resume", Ok(active("turn-10")))
-        .on("turn/steer", Ok(json!({"turnId": "turn-10"})))
-        .on("thread/unsubscribe", Ok(json!({})));
+        .on("turn/steer", Ok(json!({"turnId": "turn-10"})));
 
-    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await, Outcome::delivered());
+    assert_eq!(deliver(&codex, "t1", MESSAGE_ID, FRAME).await.outcome, Outcome::delivered());
 
     let steers = codex.params_of("turn/steer");
     assert_eq!(steers.len(), 2);

@@ -1,6 +1,8 @@
 mod codex_create;
 mod codex_deliver;
 mod codex_resolve;
+mod codex_watch;
+mod local_clock;
 mod send;
 mod serve;
 
@@ -13,7 +15,6 @@ use interprocess::local_socket::traits::tokio::Listener as _;
 
 use crate::identity::{CallerEnvironment, host_environment};
 use crate::lock::KeyedLocks;
-use crate::transport::claude;
 use crate::transport::codex::{CodexApi, CodexClient};
 
 use codex_resolve::NameMap;
@@ -25,14 +26,15 @@ const ACCEPT_BACKOFF_CAP: Duration = Duration::from_secs(5);
 pub struct Bridge {
     codex: Arc<dyn CodexApi>,
     env: Arc<dyn CallerEnvironment>,
-    sessions_dir: PathBuf,
+    agy_dir: PathBuf,
     locks: KeyedLocks,
     names: NameMap,
+    holds: codex_watch::Holds,
 }
 
 impl Bridge {
-    pub fn new(codex: Arc<dyn CodexApi>, env: Arc<dyn CallerEnvironment>, sessions_dir: PathBuf) -> Self {
-        Self { codex, env, sessions_dir, locks: KeyedLocks::default(), names: NameMap::default() }
+    pub fn new(codex: Arc<dyn CodexApi>, env: Arc<dyn CallerEnvironment>, agy_dir: PathBuf) -> Self {
+        Self { codex, env, agy_dir, locks: KeyedLocks::default(), names: NameMap::default(), holds: codex_watch::Holds::default() }
     }
 
     pub async fn run() -> Result<()> {
@@ -40,7 +42,8 @@ impl Bridge {
             Ok(env) => env,
             Err(refusal) => bail!("{}", refusal.0),
         };
-        let bridge = Arc::new(Self::new(CodexClient::new("relay"), Arc::new(env), claude::sessions_dir()?));
+        let agy_dir = env.agy_dir.clone();
+        let bridge = Arc::new(Self::new(CodexClient::new("relay"), Arc::new(env), agy_dir));
 
         let listener = crate::local_endpoint::bind()?;
         tracing::info!("relay listening");

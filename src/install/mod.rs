@@ -4,6 +4,7 @@ mod windows;
 mod systemd;
 #[cfg(target_os = "macos")]
 mod launchd;
+mod hooks;
 mod skills;
 
 use anyhow::Result;
@@ -40,27 +41,37 @@ fn is_elevation_refusal(error: &anyhow::Error) -> bool {
     };
 }
 
-fn finish_install(service: Result<()>, install_skills: impl FnOnce() -> Result<()>) -> Result<()> {
+fn finish_install(
+    service: Result<()>,
+    install_skills: impl FnOnce() -> Result<()>,
+    install_hook: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     service?;
-    install_skills()
+    install_skills()?;
+    install_hook()
 }
 
-fn finish_uninstall(service: Result<()>, remove_skills: impl FnOnce() -> Result<()>) -> Result<()> {
+fn finish_uninstall(
+    service: Result<()>,
+    remove_skills: impl FnOnce() -> Result<()>,
+    remove_hook: impl FnOnce() -> Result<()>,
+) -> Result<()> {
     if let Err(error) = &service
         && is_elevation_refusal(error)
     {
         return service;
     }
     let skills = remove_skills();
-    service.and(skills)
+    let hook = remove_hook();
+    service.and(skills).and(hook)
 }
 
 pub fn install() -> Result<()> {
-    finish_install(install_service(), skills::install)
+    finish_install(install_service(), skills::install, hooks::install)
 }
 
 pub fn uninstall() -> Result<()> {
-    finish_uninstall(uninstall_service(), skills::uninstall)
+    finish_uninstall(uninstall_service(), skills::uninstall, hooks::uninstall)
 }
 
 #[cfg(test)]

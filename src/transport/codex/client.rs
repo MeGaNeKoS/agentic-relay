@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::sync::Mutex;
 
-use super::api::{CodexApi, TurnStartedWaiter};
+use super::api::{CodexApi, TurnCompletedWaiter, TurnStartedWaiter};
 use super::daemon;
 use super::jsonrpc::{CALL_TIMEOUT, CallError, RpcClient};
 
@@ -52,5 +52,12 @@ impl CodexApi for CodexClient {
     async fn expect_turn_started(&self, thread_id: &str) -> Result<TurnStartedWaiter, CallError> {
         let rpc = self.connection().await.map_err(CallError::NotSent)?;
         Ok(rpc.expect_turn_started(thread_id))
+    }
+
+    async fn expect_turn_completed(&self, turn_id: &str) -> Result<TurnCompletedWaiter, CallError> {
+        let rpc = self.open_connection().ok_or_else(|| {
+            CallError::NotSent("the codex connection that holds the thread subscription is gone".to_string())
+        })?;
+        Ok(rpc.expect_turn_completed(turn_id))
     }
 }

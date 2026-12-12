@@ -26,8 +26,27 @@ After registering the server, `install` also writes the relay agent skill (a `SK
 |---|---|---|
 | Claude Code | `skills/relay/SKILL.md` | `~/.claude`, or `CLAUDE_CONFIG_DIR` when set |
 | Codex | `skills/relay/SKILL.md` | `~/.codex`, or `CODEX_HOME` when set |
+| Google Antigravity (agy) | `skills/relay/SKILL.md` | `~/.gemini/config` |
 
-An agent whose configuration folder does not exist is skipped, not created, and `install` prints that it was skipped. Each line `install` prints says what was written or skipped. The skill texts are built into the binary as templates, so `install` does not depend on where the repository is, and running it again replaces a changed skill file. Every command line in a written skill starts with the full path of the `relay` binary that ran `install` (backslashes written as `/`, and the path double-quoted when it contains spaces), so the binary does not need to be on `PATH`. After moving the binary, run `relay install` again from the new location to rewrite the skills. The Claude Code skill covers Codex targets only and points Claude Code sessions to SendMessage for other Claude Code sessions; the Codex skill covers both kinds of target. A running Codex daemon loads skills only when it starts, and `install` does not restart it: after installing the Codex skill, run `codex app-server daemon restart` to make the daemon pick it up. `install` prints this after it writes the Codex skill.
+An agent whose configuration folder does not exist is skipped, not created, and `install` prints that it was skipped. Each line `install` prints says what was written or skipped. The skill texts are built into the binary as templates, so `install` does not depend on where the repository is, and running it again replaces a changed skill file. Every command line in a written skill starts with the full path of the `relay` binary that ran `install` (backslashes written as `/`, and the path double-quoted when it contains spaces), so the binary does not need to be on `PATH`. After moving the binary, run `relay install` again from the new location to rewrite the skills. The Claude Code skill covers all three targets, sending to a Claude Code session with SendMessage where SendMessage reaches it and with `relay send claude` where it does not; the Codex skill covers Claude Code, other Codex threads, and agy targets; the agy skill covers Claude Code, Codex, and other agy targets. A running Codex daemon loads skills only when it starts, and `install` does not restart it: after installing the Codex skill, run `codex app-server daemon restart` to make the daemon pick it up. `install` prints this after it writes the Codex skill.
+
+## Launcher: agy
+
+```
+relay agy [args...]
+```
+
+Runs `agy.exe` with `--csrf_token=<secret>` followed by any additional arguments in the caller's console. The secret is generated once and stored in `%APPDATA%\relay\agy-csrf.token`. Launching agy this way lets relay know the token so other sessions can send messages to it.
+
+### Create an agy session
+
+```
+relay agy-create <brief>
+```
+
+Opens a new console window running `relay agy` in the current directory and prints the conversation id of its agy session, the only output. Use it as `relay send agy <conversation id> <message>`. The brief is the window's first prompt, because agy opens its conversation only on its first prompt. relay verifies the caller as `send` does and passes the brief as a cross-session message from the caller, so agy's reply to the brief reaches the caller like a reply to `send`. A caller that cannot be verified, or an empty brief, is an error before any window opens. The window does not inherit `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID` or `ANTIGRAVITY_CONVERSATION_ID`. The command prints `Error: ...` and exits 1 if the window's process exits before the conversation is ready or if 60 seconds pass; closing the window is up to the caller. It needs no running relay server. Windows only. How the id is found: README, Creating an agy session.
+
+`install` adds a `relay` entry to the Stop hooks in `~/.gemini/config/hooks.json` that runs `relay agy-stop` when an agy turn ends, and `uninstall` removes only that entry. If `~/.gemini/config` does not exist, `install` skips the hook and says so. At the end of each turn the hook replies to the cross-session messages received in that turn with the turn's last model response (README: Replies from agy turns). A reply to an agy conversation is not sent again when its id already appears in that conversation; Claude Code and Codex targets have no such record, so for them only the turn boundary keeps replies from repeating.
 
 ## Start
 
@@ -70,9 +89,12 @@ Stop the server (see above), replace the `relay` binary at the path the registra
 relay send claude <session id> <message>
 relay send codex <thread id> <message>
 relay send codex <name> <cwd> <message>
+relay send agy <conversation id or title> <message>
 ```
 
-Run it from inside a Claude Code session or a Codex thread; relay reads its identity from the environment (`CLAUDE_PID` with `CLAUDE_CODE_SESSION_ID`, or `CODEX_THREAD_ID`). A command run from a plain terminal is refused because nobody can be named as the sender.
+`relay send -h` prints these forms and `relay send <target> -h` prints one target's form (`claude`, `codex` or `agy`).
+
+Run it from inside a Claude Code session, a Codex thread, or an agy session; relay reads its identity from the environment (`CLAUDE_PID` with `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, or `ANTIGRAVITY_CONVERSATION_ID`). A command run from a plain terminal is refused because nobody can be named as the sender.
 
 The message is one argument, so quote it:
 
@@ -80,9 +102,11 @@ The message is one argument, so quote it:
 relay send codex 01a0f7b8-c4f5-7cb2-8fe8-9d67e4d0b2da "please rerun the build"
 ```
 
-Argument errors by count: with 3 or 4 arguments in a shape that matches no form (for example `relay send claude <id> a b`) the client prints `Error: usage: ...` and exits 1. A thread id followed by two more words is one of those: it is refused with a hint to quote the message, because `<name> <cwd> <message>` would otherwise read the id as a name. With fewer than 3 or more than 4 arguments the argument parser prints its usage text and exits 2. An empty message fails.
+A wrong call is an argument error: an unknown target, no target, or a missing or extra argument (for example `relay send claude <id>` with no message) prints the usage text for that target, or every form when no target is given, to stderr and exits 1. A thread id followed by two more words is refused with a hint to quote the message, because `<name> <cwd> <message>` would otherwise read the id as a name; that refusal is `Error:` and also exits 1. An empty message fails. `relay send -h`, `relay send <target> -h` and `--help` print the usage and exit 0.
 
-Where ids come from: a command run by Claude Code has `CLAUDE_PID` and `CLAUDE_CODE_SESSION_ID` in its environment, and a command run by Codex has `CODEX_THREAD_ID`. The session id is the value of `CLAUDE_CODE_SESSION_ID`, the thread id the value of `CODEX_THREAD_ID`. The sender's address is also printed at the top of every message you receive, ready to answer.
+A message may start with `-` (`relay send claude <id> "- done"`). A dash in an id position is an unknown flag and is refused.
+
+Where ids come from: a command run by Claude Code has `CLAUDE_PID` and `CLAUDE_CODE_SESSION_ID` in its environment (and `CLAUDE_CONFIG_DIR` when the session runs under a config dir other than `~/.claude`), a command run by Codex has `CODEX_THREAD_ID`, and a command run by agy has `ANTIGRAVITY_CONVERSATION_ID`. The session id is the value of `CLAUDE_CODE_SESSION_ID`, the thread id the value of `CODEX_THREAD_ID`, and the conversation id the value of `ANTIGRAVITY_CONVERSATION_ID`. The sender's address is also printed at the top of every message you receive, ready to answer.
 
 By name:
 
@@ -97,16 +121,17 @@ By name:
 | `delivered <message id>` (plus `note: ...` on a second line when there is one) | stdout | 0 | Handed to the target. |
 | `failed: <reason>` | stderr | 1 | Nothing landed. |
 | `may not have landed (message id <id>): <reason>` | stderr | 2 | The handoff was sent but its answer never came. relay never resends. |
-| `Error: <reason>` | stderr | 1 | The client could not complete the request: no server running, no caller identity in the environment, a wrongly shaped command. |
+| `Error: <reason>` | stderr | 1 | The client could not complete the request: no server running, no caller identity in the environment, a thread id followed by two more arguments. |
+| usage text (`error: ...` and the forms) | stderr | 1 | A wrong call (unknown target, missing or extra argument). Nothing was sent. |
 
-An argument count the parser rejects (fewer than 3 or more than 4 arguments, for example `relay send claude <id>` with no message) prints usage text and also exits 2, so exit 2 alone does not mean `may not have landed`; check the printed text. A count of 3 or 4 in the wrong shape is an `Error:` and exits 1. The client waits at most 1020 seconds for the server; if the server dies or stays silent it prints `may not have landed` with the message id.
+Exit 2 means only `may not have landed`: a usage error exits 1 (see Send). The client waits at most 1020 seconds for the server; if the server dies or stays silent it prints `may not have landed` with the message id.
 
 Failure reasons you will meet:
 
-- `ambiguous`: two or more Codex threads share the name and cwd, or two live Claude Code session files share the session id. The reason lists the thread ids or pids; relay never picks one.
-- `not reachable`: no live Claude Code session has that id.
+- `ambiguous`: two or more Codex threads share the name and cwd, two live Claude Code session files share the session id, or two agy conversations share a title. The reason lists the candidates; relay never picks one.
+- `not reachable`: no live Claude Code session has that id, or no live agy process owns that conversation.
 - `target busy, retry`: the target's running turn changed during the send and again during the retry.
-- `caller refused`: relay could not confirm who is sending. The reason says why (the Claude Code process or the Codex daemon is not an ancestor of the command, a missing or mismatched session file, an unreadable `daemon.pid`, or a Codex thread the daemon does not know). `could not inspect the calling process` and `no caller identity` are refusals as well.
+- `caller refused`: relay could not confirm who is sending. The reason says why (the Claude Code process, the Codex daemon, or the agy language server is not an ancestor of the command, a missing or mismatched session file, an unreadable `daemon.pid`, or a Codex thread the daemon does not know). `could not inspect the calling process` and `no caller identity` are refusals as well.
 - `refusing to send to yourself`.
 - `the cwd must be an absolute path`.
 
@@ -118,14 +143,24 @@ Failure reasons you will meet:
 </cross-session-message>
 ```
 
-`from` is the sender's address: pass it to `relay send` to answer. When the sender has a display name, a `from-name="<name>"` attribute follows `from`; it is absent when the sender has none. Replies always go to the `from` address, never to the name.
+That is the frame for a Codex or agy receiver. A Claude Code receiver gets Claude Code's strict envelope, which accepts only `from`, `from-name` and `from-mode`, in that order, each omitted when absent:
 
-relay reads the name on every send: from the `name` field of the Claude Code session file `~/.claude/sessions/<pid>.json`, or from the Codex `thread/read` answer (`thread.name`, or `thread.agentNickname` when the thread has no name). It removes `"`, `<`, `>` and control, format, line separator and paragraph separator characters, trims the result, and cuts a name longer than 64 characters to its first 64 followed by `…`. A name that is empty after cleaning is omitted.
+```
+<cross-session-message from="agy:<conversation id>" from-name="<name>" from-mode="bypass">
+<message>
+</cross-session-message>
+```
 
-Into a Codex thread the message starts a turn on an idle thread, is steered into a running turn, or is queued behind a turn that cannot be steered. Into a Claude Code session it is written to the session's inbox pipe, and relay gets no acknowledgment, so `delivered` there means written. relay never waits for the receiver to act and never reports what it does with the message.
+Here `from` is `<kind>:<id>` without spaces (a byte outside letters, digits and `%:_/.-` is written `%XX`), and there is no `id`, `in-reply-to` or `from-config-dir`. A reply to a Claude Code receiver carries the id it answers as the first line of the body, `in-reply-to: <id>`, then the text. `from-mode` is `bypass` or `prompting`, stamped from the sender's permission mode: for a Claude Code sender, whichever is later in its transcript (`<config dir>/projects/<project>/<session id>.jsonl`) of the last `permission-mode` record and the last user entry's `permissionMode` (`bypassPermissions` is `bypass`; `default`, `acceptEdits`, `auto` and `dontAsk` are `prompting`; `plan` and any other value are not stamped); for an agy sender, `toolPermission` on the `CLI settings initialized` line of the log of the agy process that owns the conversation (`always-proceed` is `bypass`; `request-review` and `strict` are `prompting`; anything else is not stamped); a Codex sender is not stamped. A mode change in the middle of a turn shows only after Claude Code writes its next transcript record. A failure to read the mode omits the stamp and never fails the send. Claude Code holds a message whose `from-mode` differs from the receiver's own mode as a mode mismatch, so a bypass sender to a prompting Claude Code receiver is held.
+
+`from` is the sender's address: pass it to `relay send` to answer. In the Codex and agy frame, a frame from a Claude Code session also carries `from-config-dir="<config dir>"`, the sender's `CLAUDE_CONFIG_DIR` (default `~/.claude`); replies use it to find the sender's session files and need no `CLAUDE_CONFIG_DIR` of their own. When the sender has a display name, a `from-name="<name>"` attribute follows `from`; it is absent when the sender has none. Replies always go to the `from` address, never to the name.
+
+relay reads the name on every send: from the `name` field of the Claude Code session file `<config dir>/sessions/<pid>.json`, from the Codex `thread/read` answer (`thread.name`, or `thread.agentNickname` when the thread has no name), or from the agy title in `conversation_summaries.db`. It removes `"`, `<`, `>` and control, format, line separator and paragraph separator characters, trims the result, and cuts a name longer than 64 characters to its first 64 followed by `â€¦` (U+2026). A name that is empty after cleaning is omitted.
+
+Into a Codex thread the message starts a turn on an idle thread, is steered into a running turn, or is queued behind a turn that cannot be steered. Into a Claude Code session it is written to the session's inbox pipe, and relay gets no acknowledgment, so `delivered` there means written. relay never waits for the receiver to act and never reports what it does with the message, with one exception: a Codex turn that ends with status `failed` is reported back to the sender as a reply from the thread's address, naming the error kind and, for a usage or rate limit, the local reset time (README: Delivery into Codex). A message queued behind a turn is not watched, and a turn still running when the daemon connection closes is not reported.
 
 ## Files and logs
 
 - Log: `relay/relay.log` under the platform data directory (`%APPDATA%\relay\relay.log` on Windows), rotated at 10 MB with 3 rotated files kept.
-- Read by relay: `~/.claude/sessions/` (session files `<pid>.json` and peer keys `<pid>.<hash>.key`) and `~/.codex/app-server-daemon/daemon.pid`.
-- Written by relay: the log; and by `install` the registration itself: on Windows a temporary task definition `relay-task.xml` in the temp directory (removed afterward), on Linux `~/.config/systemd/user/relay.service`, on macOS `~/Library/LaunchAgents/com.relay.agent.plist`. `uninstall` removes the unit file and the plist on Linux and macOS. `install` also writes `skills/relay/SKILL.md` under the Claude Code and Codex configuration folders (see Install), and `uninstall` removes them.
+- Read by relay: `<config dir>/sessions/` for the caller's `CLAUDE_CONFIG_DIR` (default `~/.claude`), the reply origin, and each dir in `claude-config-dirs.txt` in the `relay` folder of the platform config directory (`%APPDATA%\relay\` on Windows, `~/.config/relay/` on Linux; one absolute config dir per line, `#` comments; add a dir by appending a line) (session files `<pid>.json` and peer keys `<pid>.<hash>.key`), `~/.codex/app-server-daemon/daemon.pid`, and Google Antigravity files under `~/.gemini/antigravity-cli/` (`log/cli-*.log`, `conversation_summaries.db`, and `conversations/<id>.db`).
+- Written by relay: the log; `%APPDATA%\relay\agy-csrf.token`; the `relay` Stop entry in `~/.gemini/config/hooks.json` (see Launcher: agy); and by `install` the registration itself: on Windows a temporary task definition `relay-task.xml` in the temp directory (removed afterward), on Linux `~/.config/systemd/user/relay.service`, on macOS `~/Library/LaunchAgents/com.relay.agent.plist`. `uninstall` removes the unit file and the plist on Linux and macOS. `install` also writes `skills/relay/SKILL.md` under the Claude Code, Codex, and Google Antigravity configuration folders (see Install), and `uninstall` removes them.

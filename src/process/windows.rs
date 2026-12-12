@@ -15,7 +15,7 @@ use windows_sys::Win32::System::Threading::{
 
 const STILL_ACTIVE: u32 = 259;
 
-struct OwnedHandle(HANDLE);
+pub(super) struct OwnedHandle(pub(super) HANDLE);
 
 impl Drop for OwnedHandle {
     fn drop(&mut self) {
@@ -121,6 +121,14 @@ pub struct WatchedProcess {
 }
 
 impl WatchedProcess {
+    pub(super) fn from_handle(handle: OwnedHandle) -> Self {
+        Self { handle }
+    }
+
+    pub(super) fn raw(&self) -> HANDLE {
+        self.handle.0
+    }
+
     pub fn open(pid: u32) -> Result<Option<Self>> {
         let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, 0, pid) };
         if handle.is_null() {

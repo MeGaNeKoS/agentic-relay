@@ -24,7 +24,7 @@ async fn naming_waits_for_turn_started_and_the_registration_precedes_the_turn() 
 
     let task = {
         let (codex, names) = (codex.clone(), names.clone());
-        tokio::spawn(async move { create_and_deliver(&*codex, &names, LONG_WAIT, "worker", "F:\repo", MESSAGE_ID, FRAME).await })
+        tokio::spawn(async move { create_and_deliver(&*codex, &names, LONG_WAIT, "worker", "F:\repo", MESSAGE_ID, FRAME).await.outcome })
     };
     while !codex.methods().contains(&"turn/start".to_string()) {
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -35,5 +35,5 @@ async fn naming_waits_for_turn_started_and_the_registration_precedes_the_turn() 
     codex.announce_turn_started("new-1");
 
     assert_eq!(task.await.unwrap(), Outcome::delivered());
-    assert_eq!(codex.methods(), ["thread/start", "expect_turn_started", "turn/start", "thread/name/set", "thread/unsubscribe"]);
+    assert_eq!(codex.methods(), ["thread/start", "expect_turn_started", "turn/start", "thread/name/set"]);
 }

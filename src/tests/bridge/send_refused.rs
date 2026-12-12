@@ -38,7 +38,7 @@ async fn an_empty_message_is_refused() {
 async fn a_caller_with_no_trusted_identity_is_refused_before_anything_is_sent() {
     let codex = Arc::new(FakeCodex::default());
     let bridge = bridge_for_claude_caller(&codex);
-    let stranger = vec![Candidate::Claude { pid: 999, session_id: "x".into() }];
+    let stranger = vec![Candidate::Claude { pid: 999, session_id: "x".into(), config_dir: CALLER_CONFIG_DIR.into() }];
 
     let outcome = bridge.send(1, MESSAGE_ID, &stranger, &Target::CodexId { thread_id: "t1".into() }, "hi").await;
 
@@ -51,7 +51,7 @@ async fn sending_to_your_own_claude_session_is_refused() {
     let codex = Arc::new(FakeCodex::default());
     let bridge = bridge_for_claude_caller(&codex);
 
-    let outcome = bridge.send(1, MESSAGE_ID, &claude_caller(), &Target::Claude { session_id: CALLER_SESSION.into() }, "hi").await;
+    let outcome = bridge.send(1, MESSAGE_ID, &claude_caller(), &Target::Claude { session_id: CALLER_SESSION.into(), config_dir: "C:/cfg-elsewhere".into() }, "hi").await;
 
     assert!(reason(outcome).contains("yourself"));
 }
@@ -101,7 +101,7 @@ async fn a_claude_session_with_no_live_file_is_not_reachable() {
     let codex = Arc::new(FakeCodex::default());
     let bridge = bridge_for_claude_caller(&codex);
 
-    let outcome = bridge.send(1, MESSAGE_ID, &claude_caller(), &Target::Claude { session_id: "nobody".into() }, "hi").await;
+    let outcome = bridge.send(1, MESSAGE_ID, &claude_caller(), &Target::Claude { session_id: "nobody".into(), config_dir: std::env::temp_dir().join("relay-test-no-sessions").to_string_lossy().into_owned() }, "hi").await;
 
     assert!(reason(outcome).starts_with("not reachable"));
 }
